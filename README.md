@@ -9,8 +9,8 @@ absences and the school's information, read from the sensors of the
 
 ![The four tabs of the card, on made-up data](docs/screenshot.png)
 
-The picture is the card itself rendered on made-up data: open [`docs/demo.html`](docs/demo.html)
-in a browser to try it.
+The picture is the card itself on made-up data. **[Try it in your browser](https://dasimon135.github.io/ha-pronote-card/docs/demo.html)**:
+the same four cards, live, with the tabs, the period list and "show more" working as in Home Assistant.
 
 ## What you get
 
@@ -19,7 +19,10 @@ in a browser to try it.
   tomorrow), and the first lesson of the next school day, in orange when a lesson is canceled.
 - **Four tabs**:
   - **Grades**: the latest grades with the class average, green when the child is above it;
-    or, by subject, a bar per subject with a mark at the class average.
+    or, by subject, a bar per subject with a mark at the class average. A list next to it
+    goes back to a past period (grades, averages and overall average). With `class_range`,
+    each grade also shows the class's highest and lowest grade, and each subject bar a band
+    from the lowest to the highest average.
   - **Homework**: grouped by due day, done items checked and struck through.
   - **Lessons**: today or the next school day, with the lunch break, canceled lessons and
     their status. When PRONOTE lists a replacement teacher, only the lesson still on is shown.
@@ -49,7 +52,9 @@ Resources** as `/local/pronote-card.js`, type **JavaScript module**.
 
 ## Configuration
 
-Add the card from the dashboard editor (search for "Pronote") or in YAML:
+Add the card from the dashboard editor (search for "Pronote"): it picks the child's sensor
+for you. In YAML, put one of **your** Pronote sensors in `entity` (the id below is only an
+example; the card says so when the id does not exist):
 
 ```yaml
 type: custom:pronote-card
@@ -62,6 +67,7 @@ entity: sensor.pronote_jane_doe_grades
 | `title` | the child's nickname | Name in the header. |
 | `tab` | `grades` | Tab shown first: `grades`, `homework`, `lessons` or `life`. |
 | `grades` | `5` | Grades shown before "show more". `0` shows them all. |
+| `class_range` | `false` | Also show the class's highest and lowest grade, and the range of the subject averages. |
 
 Several children: one card per child, each pointing at one of that child's sensors.
 
@@ -71,7 +77,10 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
 ## Good to know
 
 - **Only the latest grades.** The integration passes the 11 latest grades of the period to
-  Home Assistant, even when the period has more. The card says so under the list.
+  Home Assistant, even when the period has more.
+- **Past periods** come from sensors the integration creates for the earlier trimesters or
+  semesters of the same kind as the current one (none for mi-semestres). In the first
+  period of the year there are none, and the list is not shown.
 - **Empty grades?** Some schools declare several kinds of periods (trimestres, semestres,
   mi-semestres) and grade in only one of them, while PRONOTE reports another as the current
   one. The grades are then empty in Home Assistant although the app shows them. That is

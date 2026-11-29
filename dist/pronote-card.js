@@ -7,7 +7,7 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.1.0";
+const PRONOTE_CARD_VERSION = "0.2.0";
 
 const STRINGS = {
   en: {
@@ -15,7 +15,8 @@ const STRINGS = {
     overall: "overall average", toDo: "to do", forTomorrow: (n) => `${n} for tomorrow`,
     firstLesson: "first lesson", canceled: (n) => `${n} canceled`, none: "-",
     recent: "Recent", bySubject: "By subject", classAvg: "class", classMark: "The vertical mark is the class average.",
-    lastOf: (shown, total) => `The ${shown} latest of ${total} grades, as sent by the integration.`,
+    rangeMark: "The vertical mark is the class average, the light band runs from its lowest to its highest average.",
+    range: (hi, lo) => `highest ${hi} · lowest ${lo}`, period: "Period",
     noGrades: "No grades for this period.", noHomework: "Nothing to hand in.", noLessons: "No lessons.",
     today: "Today", tomorrow: "Tomorrow", lunch: (a, b) => `Lunch break · ${a} to ${b}`,
     absences: "Absences", delays: "Delays", punishments: "Punishments", toJustify: "To justify", justified: "Justified",
@@ -23,8 +24,10 @@ const STRINGS = {
     infos: (n) => `${n} unread`, attachment: "Attachment: open it in PRONOTE", done: "Done",
     read: (t) => `Read at ${t}`, unavailable: "PRONOTE cannot be reached right now.",
     notFound: "No Pronote sensor found. Pick one in the card settings.",
+    missing: (id) => `${id} does not exist. Pick a Pronote sensor in the card settings.`,
     entity: "Any sensor of the child", title: "Title", tab: "Tab shown first",
     grades_label: "Grades shown before \"show more\" (0: all)",
+    class_range: "Show the class's highest and lowest grades",
     more: (n) => `Show ${n} more grade${n > 1 ? "s" : ""}`, less: "Show less",
   },
   fr: {
@@ -32,7 +35,8 @@ const STRINGS = {
     overall: "moyenne générale", toDo: "à faire", forTomorrow: (n) => `${n} pour demain`,
     firstLesson: "première heure", canceled: (n) => `${n} cours annulé${n > 1 ? "s" : ""}`, none: "-",
     recent: "Récentes", bySubject: "Par matière", classAvg: "classe", classMark: "Le trait vertical marque la moyenne de la classe.",
-    lastOf: (shown, total) => `Les ${shown} dernières des ${total} notes, celles que transmet l’intégration.`,
+    rangeMark: "Le trait vertical marque la moyenne de la classe, la bande claire va de sa moyenne la plus basse à la plus haute.",
+    range: (hi, lo) => `+ haute ${hi} · + basse ${lo}`, period: "Période",
     noGrades: "Aucune note sur cette période.", noHomework: "Rien à rendre.", noLessons: "Pas de cours.",
     today: "Aujourd’hui", tomorrow: "Demain", lunch: (a, b) => `Pause déjeuner · ${a} à ${b}`,
     absences: "Absences", delays: "Retards", punishments: "Punitions", toJustify: "À justifier", justified: "Justifiée",
@@ -40,8 +44,10 @@ const STRINGS = {
     infos: (n) => `${n} non lue${n > 1 ? "s" : ""}`, attachment: "Pièce jointe : à ouvrir dans PRONOTE", done: "Fait",
     read: (t) => `Lu à ${t}`, unavailable: "PRONOTE ne répond pas pour le moment.",
     notFound: "Aucun capteur Pronote trouvé. Choisissez-en un dans les réglages de la carte.",
+    missing: (id) => `${id} n’existe pas. Choisissez un capteur Pronote dans les réglages de la carte.`,
     entity: "Un capteur de l’enfant", title: "Titre", tab: "Onglet affiché d’abord",
     grades_label: "Notes affichées avant « voir plus » (0 : toutes)",
+    class_range: "Afficher la note la plus haute et la plus basse de la classe",
     more: (n) => `Voir ${n} note${n > 1 ? "s" : ""} de plus`, less: "Réduire",
   },
 };
@@ -136,6 +142,8 @@ button.tile { cursor: pointer; }
   font-size: 13px; font-weight: 600; cursor: pointer; padding: 0 14px; }
 .seg[aria-pressed="true"] { border-color: var(--pc-accent); background: var(--pc-accent-soft); color: var(--pc-accent); }
 .segs .aside { margin-left: auto; font-size: 12px; color: var(--pc-muted); }
+select.period { min-height: 32px; max-width: 50%; padding: 0 8px; border: 1px solid var(--pc-line); border-radius: 8px;
+  background: var(--pc-card); color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 12px; align-items: stretch; padding: 10px 12px; border: 1px solid var(--pc-line); border-radius: 12px; }
 .bar { width: 4px; border-radius: 4px; flex-shrink: 0; }
@@ -153,6 +161,7 @@ button.tile { cursor: pointer; }
 .subjtop b { font-size: 15px; }
 .subjtop .cls { font-size: 12px; color: var(--pc-muted); width: 84px; text-align: right; }
 .track { position: relative; height: 6px; border-radius: 6px; background: var(--pc-surface); }
+.band { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--primary-text-color); opacity: .2; }
 .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; }
 .mark { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--primary-text-color); opacity: .55; border-radius: 2px; }
 .day { display: flex; flex-direction: column; gap: 8px; }
@@ -206,6 +215,7 @@ class PronoteCard extends HTMLElement {
         { name: "title", selector: { text: {} } },
         { name: "tab", selector: { select: { mode: "dropdown", options: TABS } } },
         { name: "grades", selector: { number: { min: 0, max: 20, mode: "box" } } },
+        { name: "class_range", selector: { boolean: {} } },
       ],
       computeLabel: (schema) => {
         const lang = (document.querySelector("home-assistant")?.hass?.language || "en").split("-")[0];
@@ -245,23 +255,44 @@ class PronoteCard extends HTMLElement {
   }
 
   // The child's sensors are the Pronote entities of the configured sensor's device, found
-  // by translation key: entity ids change (a `_2` suffix, a rename), keys do not. The
-  // period sensors of past periods carry `*_period` keys and are left out.
+  // by translation key: entity ids change (a `_2` suffix, a rename), keys do not. Sensors
+  // of past periods carry `*_period` keys and a `period_key` attribute: they are grouped
+  // by period, for the period picker of the grades tab.
   _resolve() {
     const hass = this._hass;
     const all = Object.values(hass.entities || {}).filter((e) => e.platform === "pronote");
-    const id = this._config.entity || all.find((e) => e.translation_key === "grades")?.entity_id;
+    const wanted = this._config.entity;
+    // An entity id that does not exist says so: falling back would show any child's sensors.
+    if (wanted && !all.some((e) => e.entity_id === wanted)) return { ids: {}, periods: [], missing: wanted };
+    const id = wanted || all.find((e) => e.translation_key === "grades")?.entity_id;
     const deviceId = hass.entities?.[id]?.device_id;
     const mine = all.filter((e) => !deviceId || e.device_id === deviceId);
-    const ids = {};
-    for (const e of mine) if (e.translation_key && !(e.translation_key in ids)) ids[e.translation_key] = e.entity_id;
-    return { ids, device: hass.devices?.[deviceId] };
+    const ids = {}, past = new Map();
+    for (const e of mine) {
+      const key = e.translation_key;
+      if (!key) continue;
+      const pk = key.endsWith("_period") ? hass.states[e.entity_id]?.attributes?.period_key : null;
+      if (pk) {
+        if (!past.has(pk)) past.set(pk, {});
+        past.get(pk)[key.slice(0, -7)] ??= e.entity_id;
+      } else if (!(key in ids)) ids[key] = e.entity_id;
+    }
+    // Period names and order come from the periods sensor; its ids are the same slugs.
+    const known = hass.states[ids.periods]?.attributes?.periods;
+    const order = Array.isArray(known) ? known : [];
+    const periods = [...past].map(([key, pids]) => {
+      const i = order.findIndex((p) => p?.id === key);
+      const name = i >= 0 ? order[i].name : key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+      return { key, name, ids: pids, rank: i >= 0 ? i : order.length };
+    }).sort((a, b) => a.rank - b.rank);
+    return { ids, periods, device: hass.devices?.[deviceId] };
   }
 
   _signature() {
     if (!this._hass || !this._config) return null;
     const r = this._resolve();
-    return JSON.stringify([this._hass.language, Object.values(r.ids).map((id) => this._hass.states[id]?.last_updated)]);
+    const all = [...Object.values(r.ids), ...r.periods.flatMap((p) => Object.values(p.ids))];
+    return JSON.stringify([this._hass.language, r.missing, all.map((id) => this._hass.states[id]?.last_updated)]);
   }
 
   _state(key) {
@@ -273,10 +304,30 @@ class PronoteCard extends HTMLElement {
     return Array.isArray(v) ? v : [];
   }
 
+  // The past period picked in the grades tab, or null for the current one.
+  get _past() {
+    return this._r.periods.find((p) => p.key === this._period) || null;
+  }
+
+  // Grades, averages and overall average of the picked period.
+  _periodState(key) {
+    const past = this._past;
+    return past ? this._hass.states[past.ids[key]] : this._state(key);
+  }
+
+  _periodAttr(key, name) {
+    const v = this._periodState(key)?.attributes?.[name];
+    return Array.isArray(v) ? v : [];
+  }
+
   _render() {
     if (!this._hass || !this._config) return;
     const t = this._t;
     this._r = this._resolve();
+    if (this._r.missing) {
+      this._paint(`<div class="alert">${icon("alert")}<span>${esc(t.missing(this._r.missing))}</span></div>`);
+      return;
+    }
     const any = this._state("grades") || this._state("homework") || this._state("lessons_today");
     if (!any) {
       this._paint(`<div class="alert">${icon("alert")}<span>${esc(t.notFound)}</span></div>`);
@@ -313,7 +364,8 @@ class PronoteCard extends HTMLElement {
 
   _tiles() {
     const t = this._t;
-    const avg = num(this._state("overall_average")?.state);
+    const avg = num(this._periodState("overall_average")?.state);
+    const past = this._past;
     const hw = this._attr("homework", "homework").filter((h) => !h.done);
     const dueTomorrow = hw.filter((h) => { const d = parseDay(h.date); return d && dayDiff(d) === 1; }).length;
     const next = this._attr("lessons_next_day", "lessons");
@@ -322,7 +374,7 @@ class PronoteCard extends HTMLElement {
     const day = parseDay(first?.start_at);
     const when = day ? this._relDay(day).toLowerCase() : "";
     return `<div class="tiles">
-      <button class="tile" data-tab="grades"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}</b><span>${esc(t.overall)}</span></button>
+      <button class="tile" data-tab="grades"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}</b><span>${esc(past ? `${t.overall} · ${past.name}` : t.overall)}</span></button>
       <button class="tile" data-tab="homework"><b>${hw.length}</b><span>${esc(dueTomorrow ? `${t.toDo}, ${t.forTomorrow(dueTomorrow)}` : t.toDo)}</span></button>
       <button class="tile${canceled ? " warn" : ""}" data-tab="lessons" data-day="next"><b>${first ? esc(hhmm(first.start_at)) : t.none}</b><span>${esc([when, canceled ? t.canceled(canceled) : t.firstLesson].filter(Boolean).join(" · "))}</span></button>
     </div>`;
@@ -339,30 +391,44 @@ class PronoteCard extends HTMLElement {
   _grades() {
     const t = this._t;
     // The grades list has no colours; the averages list has one per subject.
-    const colors = new Map(this._attr("averages", "averages").map((a) => [a.subject, a.background_color]));
-    const period = this._state("current_period")?.state;
+    // The current period's colours: a past period's subjects are mostly the same.
+    const colors = new Map([...this._attr("averages", "averages"), ...this._periodAttr("averages", "averages")]
+      .map((a) => [a.subject, a.background_color]));
+    const range = this._config.class_range === true;
+    const pct = (n, outOf) => Math.max(0, Math.min(100, (n / outOf) * 100));
+    const current = this._state("current_period")?.state;
+    const currentName = current && current !== "unknown" && current !== "unavailable" ? current : "";
+    const periods = this._r.periods;
+    const picker = periods.length
+      ? `<select class="aside period" aria-label="${esc(t.period)}">
+          <option value=""${this._past ? "" : " selected"}>${esc(currentName || t.period)}</option>
+          ${periods.map((p) => `<option value="${esc(p.key)}"${this._past === p ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`
+      : currentName ? `<span class="aside">${esc(currentName)}</span>` : "";
     const segs = `<div class="segs">
       <button class="seg" data-view="recent" aria-pressed="${this._gradesView === "recent"}">${esc(t.recent)}</button>
       <button class="seg" data-view="subjects" aria-pressed="${this._gradesView === "subjects"}">${esc(t.bySubject)}</button>
-      ${period ? `<span class="aside">${esc(period)}</span>` : ""}</div>`;
+      ${picker}</div>`;
     const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
 
     if (this._gradesView === "subjects") {
-      const avgs = this._attr("averages", "averages");
+      const avgs = this._periodAttr("averages", "averages");
       if (!avgs.length) return `${segs}<p class="empty">${esc(t.noGrades)}</p>`;
       const rows = avgs.map((a) => {
         const mine = num(a.average), klass = num(a.class), outOf = num(a.out_of) || 20;
+        const lo = num(a.min), hi = num(a.max);
         const [main, part] = splitSubject(a.subject);
-        const width = Number.isFinite(mine) ? Math.max(0, Math.min(100, (mine / outOf) * 100)) : 0;
-        const mark = Number.isFinite(klass) ? `<span class="mark" style="left:calc(${Math.max(0, Math.min(100, (klass / outOf) * 100))}% - 1px)"></span>` : "";
+        const width = Number.isFinite(mine) ? pct(mine, outOf) : 0;
+        const band = range && Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo
+          ? `<span class="band" style="left:${pct(lo, outOf)}%;width:${pct(hi, outOf) - pct(lo, outOf)}%"></span>` : "";
+        const mark = Number.isFinite(klass) ? `<span class="mark" style="left:calc(${pct(klass, outOf)}% - 1px)"></span>` : "";
         return `<div class="subj"><div class="subjtop"><span>${esc(part ? `${main} · ${part}` : main)}</span><b>${esc(fmt(mine))}</b>
           <span class="cls">${esc(t.classAvg)} ${esc(fmt(klass))}</span></div>
-          <div class="track"><span class="fill" style="width:${width}%;background:${color(a.background_color, main)}"></span>${mark}</div></div>`;
+          <div class="track"><span class="fill" style="width:${width}%;background:${color(a.background_color, main)}"></span>${band}${mark}</div></div>`;
       }).join("");
-      return `${segs}<div class="list" style="gap:12px">${rows}<p class="note">${esc(t.classMark)}</p></div>`;
+      return `${segs}<div class="list" style="gap:12px">${rows}<p class="note">${esc(range ? t.rangeMark : t.classMark)}</p></div>`;
     }
 
-    const grades = this._attr("grades", "grades");
+    const grades = this._periodAttr("grades", "grades");
     if (!grades.length) return `${segs}<p class="empty">${esc(t.noGrades)}</p>`;
     // Eleven grades is a very tall card: the latest few, then a button.
     const limit = Number.isInteger(this._config.grades) && this._config.grades >= 0 ? this._config.grades : 5;
@@ -373,15 +439,16 @@ class PronoteCard extends HTMLElement {
       const detail = [part, g.comment, day ? dateFmt.format(day) : ""].filter(Boolean).join(" · ");
       const mine = num(g.grade), klass = num(g.class_average);
       const up = Number.isFinite(mine) && Number.isFinite(klass) && mine >= klass;
+      // PRONOTE sends "None" when a grade has no class figures: num() makes that NaN.
+      const spread = range && Number.isFinite(num(g.max)) && Number.isFinite(num(g.min))
+        ? `<span>${esc(t.range(g.max, g.min))}</span>` : "";
       return `<div class="row"><span class="bar" style="background:${color(colors.get(g.subject), main)}"></span>
         <div class="txt"><b>${esc(main)}</b>${detail ? `<span>${esc(detail)}</span>` : ""}</div>
-        <div class="score"><b>${esc(g.grade)}<small>/${esc(g.out_of)}</small></b>${Number.isFinite(klass) ? `<span class="${up ? "up" : ""}">${esc(t.classAvg)} ${esc(g.class_average)}</span>` : ""}</div></div>`;
+        <div class="score"><b>${esc(g.grade)}<small>/${esc(g.out_of)}</small></b>${Number.isFinite(klass) ? `<span class="${up ? "up" : ""}">${esc(t.classAvg)} ${esc(g.class_average)}</span>` : ""}${spread}</div></div>`;
     }).join("");
-    const total = Number(this._state("grades")?.state);
     const more = hidden ? `<button class="more" data-more>${esc(t.more(hidden))}</button>`
       : limit && this._allGrades && grades.length > limit ? `<button class="more" data-more>${esc(t.less)}</button>` : "";
-    const note = Number.isFinite(total) && total > grades.length ? `<p class="note">${esc(t.lastOf(grades.length, total))}</p>` : "";
-    return `${segs}<div class="list">${rows}${more}${note}</div>`;
+    return `${segs}<div class="list">${rows}${more}</div>`;
   }
 
   _homework() {
@@ -480,6 +547,12 @@ class PronoteCard extends HTMLElement {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card></ha-card>`;
       this._root = this.shadowRoot.querySelector("ha-card");
       this._root.addEventListener("click", (ev) => this._click(ev));
+      this._root.addEventListener("change", (ev) => {
+        if (!ev.target.matches("select.period")) return;
+        this._period = ev.target.value || null;
+        this._allGrades = false;
+        this._render();
+      });
     }
     this._root.innerHTML = html;
   }

@@ -35,11 +35,11 @@ const lesson = (offset, start, end, name, extra = {}) => ({
 function makeHass(overrides = {}) {
   const sensors = {
     grades: ['40', { grades: [
-      { date: day(-6), subject: 'ESPAGNOL LV2 > Expression écrite', comment: '', grade: '18', out_of: '20', class_average: '15,9' },
-      { date: day(-11), subject: 'MATHEMATIQUES', comment: 'Les <b>relatifs</b>', grade: '6,5', out_of: '10', class_average: '7' },
+      { date: day(-6), subject: 'ESPAGNOL LV2 > Expression écrite', comment: '', grade: '18', out_of: '20', class_average: '15,9', max: '20', min: '13,5' },
+      { date: day(-11), subject: 'MATHEMATIQUES', comment: 'Les <b>relatifs</b>', grade: '6,5', out_of: '10', class_average: '7', max: 'None', min: 'None' },
     ] }],
     averages: ['2', { averages: [
-      { subject: 'ESPAGNOL LV2 > Expression écrite', average: '18', class: '15,9', out_of: '20', background_color: '#E73A1F' },
+      { subject: 'ESPAGNOL LV2 > Expression écrite', average: '18', class: '15,9', max: '19', min: '9', out_of: '20', background_color: '#E73A1F' },
       { subject: 'MATHEMATIQUES', average: '15', class: '12,06', out_of: '20', background_color: 'red;background:url(x)' },
     ] }],
     overall_average: ['15.4', {}],
@@ -70,6 +70,9 @@ function makeHass(overrides = {}) {
     ] }],
     class: ['42', { class_name: '4e2', establishment: 'COLLEGE EXEMPLE ' }],
     current_period: ['Mi-semestre 1', {}],
+    periods: ['3', { periods: [
+      { id: 'trimestre_1', name: 'Trimestre 1' }, { id: 'mi_semestre_1', name: 'Mi-semestre 1' }, { id: 'semestre_1', name: 'Semestre 1' },
+    ] }],
   };
   Object.assign(sensors, overrides);
   const entities = {}, states = {};
@@ -81,7 +84,20 @@ function makeHass(overrides = {}) {
   // A second child on another device, and a past-period sensor of the first one.
   entities['sensor.pronote_tom_grades'] = { entity_id: 'sensor.pronote_tom_grades', platform: 'pronote', translation_key: 'grades', device_id: 'dev_tom' };
   states['sensor.pronote_tom_grades'] = { state: '1', attributes: { nickname: 'Tom', grades: [{ subject: 'TOM ONLY', grade: '1', out_of: '20' }] } };
-  entities['sensor.pronote_lea_grades_trimestre_1'] = { entity_id: 'sensor.pronote_lea_grades_trimestre_1', platform: 'pronote', translation_key: 'grades_period', device_id: 'dev_lea' };
+  // Past periods: listed after the current sensors, out of order, one of them unknown to the periods sensor.
+  const past = (key, pk, state, attrs) => {
+    const id = `sensor.pronote_lea_${key.replace('_period', '')}_${pk}`;
+    entities[id] = { entity_id: id, platform: 'pronote', translation_key: key, device_id: 'dev_lea' };
+    states[id] = { entity_id: id, state, attributes: { ...common, period_key: pk, is_current_period: false, ...attrs }, last_updated: '1' };
+  };
+  past('grades_period', 'semestre_1', '1', { grades: [{ date: day(-90), subject: 'HISTOIRE', grade: '9', out_of: '20', class_average: '10' }] });
+  past('grades_period', 'trimestre_1', '1', { grades: [{ date: day(-60), subject: 'PHYSIQUE', grade: '12', out_of: '20', class_average: '11' }] });
+  past('averages_period', 'trimestre_1', '1', { averages: [{ subject: 'PHYSIQUE', average: '12', class: '11', out_of: '20', background_color: '#195A46' }] });
+  past('overall_average_period', 'trimestre_1', '12.5', {});
+  past('grades_period', 'zzz_bonus', '0', { grades: [] });
+  // The period's timetable has a `*_period` key but no period: it is not a past period.
+  entities['sensor.pronote_lea_period_s_timetable'] = { entity_id: 'sensor.pronote_lea_period_s_timetable', platform: 'pronote', translation_key: 'lessons_period', device_id: 'dev_lea' };
+  states['sensor.pronote_lea_period_s_timetable'] = { state: '50', attributes: { lessons: [] } };
   return { language: 'fr', entities, states, devices: { dev_lea: { name: 'Pronote Léa' }, dev_tom: { name: 'Pronote Tom' } } };
 }
 
@@ -118,11 +134,35 @@ contains('subject colour taken from the averages list', out, 'background:#E73A1F
 contains('comment escaped', out, 'Les &lt;b&gt;relatifs&lt;/b&gt;');
 check('no raw <b> from PRONOTE', out.includes('<b>relatifs'), false);
 check('only this child: no other device', out.includes('TOM ONLY'), false);
-contains('says only the latest grades are listed', out, 'Les 2 dernières des 40 notes');
+check('no note about the latest grades any more', out.includes('dernières'), false);
+check('class range off by default', out.includes('+ haute'), false);
 out = show(card, { _gradesView: 'subjects' });
 contains('by subject: bar width from the average', out, 'width:90%;background:#E73A1F');
 contains('by subject: class mark', out, 'left:calc(79.5% - 1px)');
 check('a colour that is not a hex never reaches style', out.includes('url(x)'), false);
+check('by subject: no band without the option', out.includes('class="band"'), false);
+
+// ── Past periods ─────────────────────────────────────────────────────────────
+out = show(card, { _gradesView: 'recent' });
+contains('period picker: the current period first, selected', out, '<option value="" selected>Mi-semestre 1</option>');
+contains('period picker: past periods named by the periods sensor', out, '<option value="trimestre_1">Trimestre 1</option>');
+check('period picker: ordered like the periods sensor', out.indexOf('Trimestre 1') < out.indexOf('>Semestre 1'), true);
+contains('period picker: a period the periods sensor lacks gets a readable name', out, '>Zzz bonus</option>');
+check('period picker: the timetable of the period is no past period', out.includes('value="undefined"'), false);
+out = show(card, { _period: 'trimestre_1' });
+contains('past period: its grades', out, '<b>Physique</b>');
+check('past period: not the current grades', out.includes('Espagnol'), false);
+contains('past period: selected in the picker', out, '<option value="trimestre_1" selected>Trimestre 1</option>');
+contains('past period: overall average tile follows, and says which period', out, '<b>12,5</b><span>moyenne générale · Trimestre 1</span>');
+contains('past period: subject colour from its own averages', out, 'background:#195A46');
+out = show(card, { _gradesView: 'subjects' });
+contains('past period: averages by subject', out, 'width:60%;background:#195A46');
+out = show(card, { _gradesView: 'recent', _period: 'semestre_1' });
+contains('past period without averages: grades still shown', out, '<b>Histoire</b>');
+contains('past period without overall average: a dash', out, '<b>-</b><span>moyenne générale · Semestre 1</span>');
+out = show(card, { _period: 'gone' });
+contains('a period that disappeared falls back to the current one', out, '<b>Espagnol LV2</b>');
+show(card, { _period: null });
 
 // ── Homework ─────────────────────────────────────────────────────────────────
 out = show(card, { _tab: 'homework' });
@@ -160,8 +200,14 @@ contains('no grades: empty message', out, 'Aucune note sur cette période.');
 out = html(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ grades: ['unavailable', {}] })));
 contains('PRONOTE down: alert', out, 'PRONOTE ne répond pas');
 check('PRONOTE down: no tiles', out.includes('class="tiles"'), false);
-out = html(render({ entity: 'sensor.nothing' }, { language: 'en', entities: {}, states: {}, devices: {} }));
+out = html(render({}, { language: 'en', entities: {}, states: {}, devices: {} }));
 contains('nothing found: English alert', out, 'No Pronote sensor found');
+// Issue #2: the README's example id kept as is used to show some child's sensors anyway.
+const wrong = html(render({ entity: 'sensor.pronote_jane_doe_grades' }, hass));
+contains('an entity id that does not exist: said so, with the id', wrong, 'sensor.pronote_jane_doe_grades n’existe pas');
+check('an entity id that does not exist: no child shown', /Léa|Tom|Espagnol/.test(wrong), false);
+const foreign = html(render({ entity: 'sensor.pronote_lea_grades' }, { ...hass, entities: { ...hass.entities, 'sensor.pronote_lea_grades': { entity_id: 'sensor.pronote_lea_grades', platform: 'template' } } }));
+contains('an entity of another integration: said so too', foreign, 'n’existe pas');
 check('no NaN anywhere', [html(card), out].some((h) => h.includes('NaN')), false);
 
 // ── Second child ─────────────────────────────────────────────────────────────
@@ -184,8 +230,19 @@ contains('show more: a button to fold back', out, 'Réduire');
 out = html(render({ entity: 'sensor.pronote_lea_grades', grades: 0 }, makeHass()));
 check('limit 0: no button', out.includes('data-more'), false);
 
+// ── Class highest and lowest (option) ────────────────────────────────────────
+const ranged = render({ entity: 'sensor.pronote_lea_grades', class_range: true }, makeHass());
+out = html(ranged);
+contains('class range: highest and lowest under the class average', out, '<span>+ haute 20 · + basse 13,5</span>');
+check('class range: "None" from PRONOTE never shows', out.includes('None'), false);
+out = show(ranged, { _gradesView: 'subjects' });
+contains('class range: a band from the lowest to the highest average', out, '<span class="band" style="left:45%;width:50%"></span>');
+contains('class range: the note explains the band', out, 'la bande claire');
+check('class range: no band where PRONOTE gave no range', (out.match(/class="band"/g) || []).length, 1);
+
 // ── Editor ───────────────────────────────────────────────────────────────────
 check('stub config picks a grades sensor', Card.getStubConfig(hass).entity.includes('grades'), true);
 check('config form filters on the integration', Card.getConfigForm().schema[0].selector.entity.filter.integration, 'pronote');
+check('config form offers the class range', Card.getConfigForm().schema.some((s) => s.name === 'class_range' && s.selector.boolean), true);
 
 report();
