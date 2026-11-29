@@ -6,8 +6,10 @@
 <title>Pronote Card demo</title>
 <!--
   The real card (../dist/pronote-card.js) on made-up data, one card per tab.
-  Open it in a browser, or render docs/screenshot.png from it:
-    chrome --headless --hide-scrollbars --window-size=1800,810 --screenshot=docs/screenshot.png docs/demo.html
+  Served at https://dasimon135.github.io/ha-pronote-card/docs/demo.html (GitHub Pages, root of main).
+  docs/screenshot.png is rendered from it, without the intro:
+    chrome --headless --hide-scrollbars --force-device-scale-factor=2 --window-size=904,1640 --screenshot=docs/screenshot.png "docs/demo.html?shot"
+
 -->
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -18,11 +20,23 @@
     --warning-color: #ffa600; --success-color: #43a047;
   }
   body { margin: 0; background: #111111; color: var(--primary-text-color); font-family: Roboto, system-ui, sans-serif; }
-  .grid { display: grid; grid-template-columns: repeat(4, 420px); gap: 16px; padding: 24px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 420px)); gap: 16px; padding: 24px; align-items: start; }
+  .intro { max-width: 860px; padding: 24px 24px 0; font-size: 15px; line-height: 1.5; color: var(--secondary-text-color); }
+  .intro b { color: var(--primary-text-color); }
+  .intro a { color: var(--primary-color); }
+  .shot .intro { display: none; }
+  @media (max-width: 480px) { .grid { padding: 12px; } .intro { padding: 12px 12px 0; } }
   ha-card { display: block; background: var(--ha-card-background); border-radius: 12px; border: 1px solid var(--divider-color); }
 </style>
 </head>
 <body>
+<script>if (location.search.includes("shot")) document.body.classList.add("shot");</script>
+<div class="intro">
+  <p><b>Pronote Card, demo.</b> This is the real card running in your browser on made-up data, one card per tab.
+  Click the tabs, the tiles, "Par matière", the period list and "voir plus" as you would in Home Assistant.
+  The grades card has the <code>class_range</code> option on: the class's highest and lowest grades.</p>
+  <p><a href="https://github.com/dasimon135/ha-pronote-card">Back to the repository</a></p>
+</div>
 <div class="grid" id="grid"></div>
 <script>customElements.define("ha-card", class extends HTMLElement {});</script>
 <script src="../dist/pronote-card.js"></script>
@@ -38,18 +52,19 @@
   const C = { ESP: "#E73A1F", MAT: "#F49737", FRA: "#6ACAF2", ANG: "#ED679B", HG: "#4576BA", PC: "#195A46", SVT: "#5C782A", TEC: "#9D526A", EPS: "#3AF30C", MUS: "#AC75AE" };
   const sensors = {
     grades: ["32", { grades: [
-      { date: day(-3), subject: "ESPAGNOL LV2 > Expression écrite", comment: "La ville", grade: "17", out_of: "20", class_average: "13,2" },
-      { date: day(-5), subject: "MATHEMATIQUES", comment: "Fractions", grade: "8,5", out_of: "10", class_average: "6,9" },
-      { date: day(-5), subject: "PHYSIQUE-CHIMIE", comment: "Circuits électriques", grade: "11", out_of: "15", class_average: "11,8" },
-      { date: day(-8), subject: "FRANCAIS", comment: "Rédaction", grade: "15", out_of: "20", class_average: "12,4" },
-      { date: day(-10), subject: "SCIENCES VIE & TERRE", comment: "Volcans", grade: "9", out_of: "10", class_average: "7,6" },
-      { date: day(-12), subject: "ANGLAIS LV1 > Expression orale", comment: "", grade: "14", out_of: "20", class_average: "12" },
+      { date: day(-3), subject: "ESPAGNOL LV2 > Expression écrite", comment: "La ville", grade: "17", out_of: "20", class_average: "13,2", max: "19", min: "6" },
+      { date: day(-5), subject: "MATHEMATIQUES", comment: "Fractions", grade: "8,5", out_of: "10", class_average: "6,9", max: "10", min: "2,5" },
+      { date: day(-5), subject: "PHYSIQUE-CHIMIE", comment: "Circuits électriques", grade: "11", out_of: "15", class_average: "11,8", max: "15", min: "5" },
+      { date: day(-8), subject: "FRANCAIS", comment: "Rédaction", grade: "15", out_of: "20", class_average: "12,4", max: "17", min: "7" },
+      { date: day(-10), subject: "SCIENCES VIE & TERRE", comment: "Volcans", grade: "9", out_of: "10", class_average: "7,6", max: "10", min: "4" },
+      { date: day(-12), subject: "ANGLAIS LV1 > Expression orale", comment: "", grade: "14", out_of: "20", class_average: "12", max: "18", min: "6" },
     ] }],
     averages: ["8", { averages: [
       ["FRANCAIS", "15,5", "13,1", C.FRA], ["MATHEMATIQUES", "16,2", "12,4", C.MAT], ["ANGLAIS LV1 > Expression orale", "14", "12,3", C.ANG],
       ["ESPAGNOL LV2 > Expression écrite", "16,4", "13,9", C.ESP], ["HISTOIRE-GEOGRAPHIE", "13,8", "12,2", C.HG], ["PHYSIQUE-CHIMIE", "12,9", "12,5", C.PC],
       ["SCIENCES VIE & TERRE", "17,1", "14,6", C.SVT], ["TECHNOLOGIE", "11,5", "12,8", C.TEC],
-    ].map(([subject, average, cls, background_color]) => ({ subject, average, class: cls, out_of: "20", background_color })) }],
+    ].map(([subject, average, cls, background_color]) => ({ subject, average, class: cls, out_of: "20", background_color,
+      max: String(Math.min(20, Number(cls.replace(",", ".")) + 5)).replace(".", ","), min: String(Number(cls.replace(",", ".")) - 6).replace(".", ",") })) }],
     overall_average: ["14.7", {}],
     homework: ["5", { homework: [
       { date: day(1), subject: "ESPAGNOL LV2", description: "Apprendre le vocabulaire de la leçon 4.", done: false, background_color: C.ESP, files: [] },
@@ -82,7 +97,20 @@
       { title: "Menu de la semaine", author: "Intendance", category: "Divers", read: true, creation_date: day(-7, "10:00") },
     ] }],
     class: ["4e2", { class_name: "4e2", establishment: "Collège Exemple" }],
-    current_period: ["Trimestre 1", {}],
+    current_period: ["Trimestre 2", {}],
+    periods: ["3", { periods: [{ id: "trimestre_1", name: "Trimestre 1" }, { id: "trimestre_2", name: "Trimestre 2" }, { id: "trimestre_3", name: "Trimestre 3" }] }],
+    // Sensors the integration adds for a past period, here the first trimester.
+    grades_period: ["3", { period_key: "trimestre_1", grades: [
+      { date: day(-70), subject: "HISTOIRE-GEOGRAPHIE", comment: "La Révolution", grade: "13", out_of: "20", class_average: "11,6", max: "18", min: "4" },
+      { date: day(-75), subject: "MATHEMATIQUES", comment: "Nombres relatifs", grade: "16", out_of: "20", class_average: "12,1", max: "19,5", min: "5" },
+      { date: day(-82), subject: "FRANCAIS", comment: "Dictée", grade: "12", out_of: "20", class_average: "11", max: "18", min: "3" },
+    ] }],
+    averages_period: ["3", { period_key: "trimestre_1", averages: [
+      { subject: "FRANCAIS", average: "13,4", class: "12,2", max: "17,8", min: "6,1", out_of: "20", background_color: C.FRA },
+      { subject: "HISTOIRE-GEOGRAPHIE", average: "13", class: "11,9", max: "17", min: "5,5", out_of: "20", background_color: C.HG },
+      { subject: "MATHEMATIQUES", average: "15,8", class: "12", max: "19,2", min: "4,8", out_of: "20", background_color: C.MAT },
+    ] }],
+    overall_average_period: ["14.1", { period_key: "trimestre_1" }],
   };
   const hass = { language: "fr", entities: {}, states: {}, devices: { lea: { name: "Pronote Léa" } } };
   for (const [key, [state, attrs]] of Object.entries(sensors)) {
@@ -91,9 +119,9 @@
     hass.states[id] = { entity_id: id, state, last_updated: "1",
       attributes: { nickname: "Léa", updated_at: new Date().toISOString(), ...attrs } };
   }
-  for (const tab of ["grades", "homework", "lessons", "life"]) {
+  for (const [tab, extra] of [["grades", { class_range: true }], ["homework", {}], ["lessons", {}], ["life", {}]]) {
     const card = document.createElement("pronote-card");
-    card.setConfig({ entity: "sensor.pronote_lea_grades", tab });
+    card.setConfig({ entity: "sensor.pronote_lea_grades", tab, ...extra });
     card.hass = hass;
     document.getElementById("grid").appendChild(card);
   }
