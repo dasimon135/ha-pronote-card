@@ -33,7 +33,7 @@
 <script>if (location.search.includes("shot")) document.body.classList.add("shot");</script>
 <div class="intro">
   <p><b>Pronote Card, demo.</b> This is the real card running in your browser on made-up data, one card per tab.
-  Click the tabs, the tiles, "Par matière", the period list and "voir plus" as you would in Home Assistant.
+  Click the tabs, the tiles, a grade, "Par matière", the period list, "Semaine" and its days, as you would in Home Assistant.
   The grades card has the <code>class_range</code> option on: the class's highest and lowest grades.</p>
   <p><a href="https://github.com/dasimon135/ha-pronote-card">Back to the repository</a></p>
 </div>
@@ -52,8 +52,8 @@
   const C = { ESP: "#E73A1F", MAT: "#F49737", FRA: "#6ACAF2", ANG: "#ED679B", HG: "#4576BA", PC: "#195A46", SVT: "#5C782A", TEC: "#9D526A", EPS: "#3AF30C", MUS: "#AC75AE" };
   const sensors = {
     grades: ["32", { grades: [
-      { date: day(-3), subject: "ESPAGNOL LV2 > Expression écrite", comment: "La ville", grade: "17", out_of: "20", class_average: "13,2", max: "19", min: "6" },
-      { date: day(-5), subject: "MATHEMATIQUES", comment: "Fractions", grade: "8,5", out_of: "10", class_average: "6,9", max: "10", min: "2,5" },
+      { date: day(-3), subject: "ESPAGNOL LV2 > Expression écrite", comment: "La ville", grade: "17", out_of: "20", class_average: "13,2", max: "19", min: "6", coefficient: "2,0" },
+      { date: day(-5), subject: "MATHEMATIQUES", comment: "Fractions", grade: "8,5", out_of: "10", class_average: "6,9", max: "10", min: "2,5", coefficient: "1,0" },
       { date: day(-5), subject: "PHYSIQUE-CHIMIE", comment: "Circuits électriques", grade: "11", out_of: "15", class_average: "11,8", max: "15", min: "5" },
       { date: day(-8), subject: "FRANCAIS", comment: "Rédaction", grade: "15", out_of: "20", class_average: "12,4", max: "17", min: "7" },
       { date: day(-10), subject: "SCIENCES VIE & TERRE", comment: "Volcans", grade: "9", out_of: "10", class_average: "7,6", max: "10", min: "4" },
@@ -85,6 +85,15 @@
       L(1, "09:00", "10:00", "ESPAGNOL LV2", C.ESP, { classroom: "Salle 204" }),
       L(1, "10:10", "11:10", "FRANCAIS", C.FRA, { classroom: "Salle 108" }),
     ], canceled_lessons_counter: 0 }],
+    // The period's timetable: the week view and the detail of each day come from it.
+    lessons_period: ["20", { lessons: [0, 1, 2, 3, 4, 5, 6].flatMap((o) => {
+      const wd = (() => { const d = new Date(); d.setDate(d.getDate() + o); return d.getDay(); })();
+      if (wd === 0 || wd === 6) return [];
+      const morning = [L(o, "08:00", "09:00", "MATHEMATIQUES", C.MAT), L(o, "09:00", "10:00", "FRANCAIS", C.FRA),
+        L(o, "10:10", "11:10", "ANGLAIS LV1", C.ANG, o === 3 ? { status: "Prof. absent" } : {})];
+      if (wd === 3) return morning;
+      return [...morning, L(o, "13:30", "14:30", "HISTOIRE-GEOGRAPHIE", C.HG), L(o, "14:30", "15:30", "SCIENCES VIE & TERRE", C.SVT)];
+    }) }],
     absences: ["2", { absences: [
       { from: day(-6, "10:10"), to: day(-6, "11:10"), justified: false, hours: "1h00", reason: "" },
       { from: day(-20, "08:00"), to: day(-20, "16:35"), justified: true, hours: "7h00", reason: "MALADIE" },
@@ -112,6 +121,11 @@
     ] }],
     overall_average_period: ["14.1", { period_key: "trimestre_1" }],
   };
+  // A visit before: every grade but the latest was already there, so that one shows as new.
+  try {
+    const seen = sensors.grades[1].grades.slice(1).map((g) => [g.date, g.subject, g.grade, g.out_of, g.comment].join("|"));
+    localStorage.setItem("pronote-card:seen:sensor.pronote_lea_grades", JSON.stringify(seen));
+  } catch (e) { /* no storage: no badge */ }
   const hass = { language: "fr", entities: {}, states: {}, devices: { lea: { name: "Pronote Léa" } } };
   for (const [key, [state, attrs]] of Object.entries(sensors)) {
     const id = `sensor.pronote_lea_${key}`;

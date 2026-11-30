@@ -7,7 +7,7 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.2.0";
+const PRONOTE_CARD_VERSION = "0.3.0";
 
 const STRINGS = {
   en: {
@@ -17,6 +17,10 @@ const STRINGS = {
     recent: "Recent", bySubject: "By subject", classAvg: "class", classMark: "The vertical mark is the class average.",
     rangeMark: "The vertical mark is the class average, the light band runs from its lowest to its highest average.",
     range: (hi, lo) => `highest ${hi} · lowest ${lo}`, period: "Period",
+    coef: (c) => `coef ${c}`, bonus: "bonus", optional: "optional", newGrade: "new",
+    newCount: (n) => `${n} new grade${n > 1 ? "s" : ""}`, date: "Date", coefLong: "Coefficient",
+    classAvgLong: "Class average", highest: "Highest in class", lowest: "Lowest in class",
+    week: "Week", lessonsCount: (n) => `${n} lesson${n > 1 ? "s" : ""}`,
     noGrades: "No grades for this period.", noHomework: "Nothing to hand in.", noLessons: "No lessons.",
     today: "Today", tomorrow: "Tomorrow", lunch: (a, b) => `Lunch break · ${a} to ${b}`,
     absences: "Absences", delays: "Delays", punishments: "Punishments", toJustify: "To justify", justified: "Justified",
@@ -37,6 +41,10 @@ const STRINGS = {
     recent: "Récentes", bySubject: "Par matière", classAvg: "classe", classMark: "Le trait vertical marque la moyenne de la classe.",
     rangeMark: "Le trait vertical marque la moyenne de la classe, la bande claire va de sa moyenne la plus basse à la plus haute.",
     range: (hi, lo) => `+ haute ${hi} · + basse ${lo}`, period: "Période",
+    coef: (c) => `coef ${c}`, bonus: "bonus", optional: "facultative", newGrade: "nouvelle",
+    newCount: (n) => `${n} nouvelle${n > 1 ? "s" : ""} note${n > 1 ? "s" : ""}`, date: "Date", coefLong: "Coefficient",
+    classAvgLong: "Moyenne de la classe", highest: "Note la plus haute", lowest: "Note la plus basse",
+    week: "Semaine", lessonsCount: (n) => `${n} cours`,
     noGrades: "Aucune note sur cette période.", noHomework: "Rien à rendre.", noLessons: "Pas de cours.",
     today: "Aujourd’hui", tomorrow: "Demain", lunch: (a, b) => `Pause déjeuner · ${a} à ${b}`,
     absences: "Absences", delays: "Retards", punishments: "Punitions", toJustify: "À justifier", justified: "Justifiée",
@@ -93,10 +101,36 @@ const hhmm = (iso) => {
   return m ? `${Number(m[1])}:${m[2]}` : "";
 };
 
+// A lesson PRONOTE replaced shows twice at the same time: keep the one still on.
+const dedupe = (lessons) =>
+  lessons.filter((l) => !(l.canceled && lessons.some((o) => o !== l && !o.canceled && o.start_at === l.start_at)));
+
+// What tells two grades apart: PRONOTE gives them no id.
+const gradeKey = (g) => [g.date, g.subject, g.grade, g.out_of, g.comment].map((v) => String(v ?? "")).join("|");
+
+// Grades seen in an earlier visit are kept in this browser, per grades sensor. A grade
+// that was not there is new for the whole visit, in every card showing that child; the
+// very first visit marks nothing, since everything would be new.
+const FRESH = new Map();
+const freshGrades = (entityId, grades) => {
+  if (!entityId) return new Set();
+  const name = `pronote-card:seen:${entityId}`;
+  const keys = grades.map(gradeKey);
+  let store = null, seen = null;
+  try { store = globalThis.localStorage || null; seen = JSON.parse(store?.getItem(name) || "null"); } catch (e) { seen = null; }
+  const known = Array.isArray(seen) ? new Set(seen) : null;
+  if (!FRESH.has(entityId)) FRESH.set(entityId, new Set());
+  const fresh = FRESH.get(entityId);
+  if (known) for (const k of keys) if (!known.has(k)) fresh.add(k);
+  try { store?.setItem(name, JSON.stringify(keys)); } catch (e) { /* private mode, quota: no badges */ }
+  return fresh;
+};
+
 const ICONS = {
   bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
 };
 const icon = (name, size = 18, width = 1.8) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -184,6 +218,23 @@ select.period { min-height: 32px; max-width: 50%; padding: 0 8px; border: 1px so
 .section { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pc-accent); flex-shrink: 0; margin-top: 6px; box-sizing: border-box; }
 .dot.read { background: transparent; border: 1px solid var(--pc-line); }
+button.row { width: 100%; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.row.grade { flex-wrap: wrap; }
+.row.grade.new { border-color: color-mix(in srgb, var(--pc-accent) 55%, var(--pc-line)); }
+.row.grade[aria-expanded="true"] { background: var(--pc-surface); }
+.badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; vertical-align: 1px;
+  background: var(--pc-accent-soft); color: var(--pc-accent); font-size: 11px; font-weight: 700; }
+.tab .count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px;
+  padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--pc-accent); color: var(--text-primary-color, #fff);
+  font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.facts { flex-basis: 100%; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0 2px 16px;
+  margin-top: 4px; border-top: 1px solid var(--pc-line); font-size: 13px; }
+.facts .full { grid-column: 1 / -1; color: var(--primary-text-color); white-space: pre-line; overflow-wrap: anywhere; }
+.fact { display: contents; }
+.fact span { color: var(--pc-muted); }
+.fact b { font-weight: 600; text-align: right; }
+.dayrow { align-items: center; }
+.chev { display: flex; color: var(--pc-muted); flex-shrink: 0; }
 .more { min-height: 44px; border: 1px dashed var(--pc-line); border-radius: 12px; background: transparent;
   color: var(--pc-accent); font-size: 14px; font-weight: 600; cursor: pointer; }
 .note, .empty { margin: 0; font-size: 12px; color: var(--pc-muted); }
@@ -346,6 +397,7 @@ class PronoteCard extends HTMLElement {
         ${unread ? `<button class="pill" data-tab="life">${icon("bell", 16)}${esc(t.infos(unread))}</button>` : ""}
       </div>`;
 
+    this._fresh = down ? new Set() : freshGrades(this._r.ids.grades, this._attr("grades", "grades"));
     const body = down
       ? `<div class="alert">${icon("alert")}<span>${esc(t.unavailable)}</span></div>`
       : { grades: () => this._grades(), homework: () => this._homework(), lessons: () => this._lessons(), life: () => this._life() }[this._tab]();
@@ -357,7 +409,8 @@ class PronoteCard extends HTMLElement {
     const foot = [time ? t.read(time) : "", period && period !== "unknown" && period !== "unavailable" ? period : ""].filter(Boolean).join(" · ");
 
     const tabs = `<div class="tabs" role="tablist">${TABS.map((id) =>
-      `<button class="tab" role="tab" data-tab="${id}" aria-selected="${this._tab === id}">${esc(t[id])}</button>`).join("")}</div>`;
+      `<button class="tab" role="tab" data-tab="${id}" aria-selected="${this._tab === id}">${esc(t[id])}${id === "grades" && this._fresh.size
+        ? `<span class="count" aria-label="${esc(t.newCount(this._fresh.size))}">${this._fresh.size}</span>` : ""}</button>`).join("")}</div>`;
 
     this._paint(`${head}${down ? "" : this._tiles()}${tabs}${body}${foot ? `<div class="foot">${esc(foot)}</div>` : ""}`);
   }
@@ -433,18 +486,35 @@ class PronoteCard extends HTMLElement {
     // Eleven grades is a very tall card: the latest few, then a button.
     const limit = Number.isInteger(this._config.grades) && this._config.grades >= 0 ? this._config.grades : 5;
     const hidden = limit && !this._allGrades ? Math.max(0, grades.length - limit) : 0;
+    const longFmt = new Intl.DateTimeFormat(this._hass.language, { weekday: "long", day: "numeric", month: "long" });
     const rows = grades.slice(0, hidden ? limit : grades.length).map((g) => {
       const [main, part] = splitSubject(g.subject);
       const day = parseDay(g.date);
-      const detail = [part, g.comment, day ? dateFmt.format(day) : ""].filter(Boolean).join(" · ");
-      const mine = num(g.grade), klass = num(g.class_average);
+      // A coefficient of 1 is the norm and says nothing; 0,5 or 2 changes what the grade weighs.
+      const coef = num(g.coefficient);
+      const coefTxt = Number.isFinite(coef) && coef !== 1 ? t.coef(fmt(coef)) : "";
+      const flags = [g.is_bonus === true ? t.bonus : "", g.is_optionnal === true ? t.optional : ""];
+      const detail = [part, coefTxt, ...flags, g.comment, day ? dateFmt.format(day) : ""].filter(Boolean).join(" · ");
+      const mine = num(g.grade), klass = num(g.class_average), hi = num(g.max), lo = num(g.min);
       const up = Number.isFinite(mine) && Number.isFinite(klass) && mine >= klass;
       // PRONOTE sends "None" when a grade has no class figures: num() makes that NaN.
-      const spread = range && Number.isFinite(num(g.max)) && Number.isFinite(num(g.min))
-        ? `<span>${esc(t.range(g.max, g.min))}</span>` : "";
-      return `<div class="row"><span class="bar" style="background:${color(colors.get(g.subject), main)}"></span>
-        <div class="txt"><b>${esc(main)}</b>${detail ? `<span>${esc(detail)}</span>` : ""}</div>
-        <div class="score"><b>${esc(g.grade)}<small>/${esc(g.out_of)}</small></b>${Number.isFinite(klass) ? `<span class="${up ? "up" : ""}">${esc(t.classAvg)} ${esc(g.class_average)}</span>` : ""}${spread}</div></div>`;
+      const spread = range && Number.isFinite(hi) && Number.isFinite(lo) ? `<span>${esc(t.range(g.max, g.min))}</span>` : "";
+      const key = gradeKey(g);
+      const open = this._open === key;
+      const isNew = this._fresh.has(key);
+      // Opened, the grade lists everything PRONOTE sent about it, whatever the options.
+      const facts = open ? [
+        day ? [t.date, longFmt.format(day)] : null,
+        Number.isFinite(coef) ? [t.coefLong, fmt(coef)] : null,
+        Number.isFinite(klass) ? [t.classAvgLong, g.class_average] : null,
+        Number.isFinite(hi) ? [t.highest, g.max] : null,
+        Number.isFinite(lo) ? [t.lowest, g.min] : null,
+      ].filter(Boolean) : [];
+      const more = open ? `<span class="facts">${g.comment ? `<span class="full">${esc(g.comment)}</span>` : ""}${facts.map(([k, v]) =>
+        `<span class="fact"><span>${esc(k)}</span><b>${esc(v)}</b></span>`).join("")}</span>` : "";
+      return `<button class="row grade${isNew ? " new" : ""}" data-grade="${esc(key)}" aria-expanded="${open}"><span class="bar" style="background:${color(colors.get(g.subject), main)}"></span>
+        <span class="txt"><b>${esc(main)}${isNew ? ` <span class="badge">${esc(t.newGrade)}</span>` : ""}</b>${detail ? `<span>${esc(detail)}</span>` : ""}</span>
+        <span class="score"><b>${esc(g.grade)}<small>/${esc(g.out_of)}</small></b>${Number.isFinite(klass) ? `<span class="${up ? "up" : ""}">${esc(t.classAvg)} ${esc(g.class_average)}</span>` : ""}${spread}</span>${more}</button>`;
     }).join("");
     const more = hidden ? `<button class="more" data-more>${esc(t.more(hidden))}</button>`
       : limit && this._allGrades && grades.length > limit ? `<button class="more" data-more>${esc(t.less)}</button>` : "";
@@ -482,20 +552,54 @@ class PronoteCard extends HTMLElement {
 
   _lessons() {
     const t = this._t;
-    const key = this._day === "today" ? "lessons_today" : "lessons_next_day";
-    const st = this._state(key);
-    const lessons = this._attr(key, "lessons");
+    // The period's timetable covers the coming days (two weeks here): the week view and the
+    // detail of any of its days come from it, today and the next day from their own sensors.
+    const period = this._attr("lessons_period", "lessons");
+    const picked = /^\d{4}-\d{2}-\d{2}$/.test(this._day) ? parseDay(this._day) : null;
     const nextDay = parseDay(this._attr("lessons_next_day", "lessons")[0]?.start_at);
     const nextLabel = nextDay ? this._relDay(nextDay) : t.tomorrow;
-    const a = st?.attributes || {};
-    const range = a.day_start_at && a.day_end_at ? `${hhmm(a.day_start_at)} – ${hhmm(a.day_end_at)}` : "";
-    const segs = `<div class="segs">
-      <button class="seg" data-day="today" aria-pressed="${this._day === "today"}">${esc(t.today)}</button>
-      <button class="seg" data-day="next" aria-pressed="${this._day === "next"}">${esc(nextLabel)}</button>
-      ${range ? `<span class="aside">${esc(range)}</span>` : ""}</div>`;
+    const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
+    // A day opened from the week keeps the week button lit: that is where it came from.
+    const seg = (day, label) => `<button class="seg" data-day="${day}" aria-pressed="${this._day === day || (day === "week" && !!picked)}">${esc(label)}</button>`;
+    const segsFor = (aside) => `<div class="segs">${seg("today", t.today)}${seg("next", nextLabel)}${period.length ? seg("week", t.week) : ""}
+      ${aside ? `<span class="aside">${esc(aside)}</span>` : ""}</div>`;
+
+    if (this._day === "week" && period.length) {
+      const days = new Map();
+      for (const l of period) {
+        const day = parseDay(l.start_at);
+        if (!day || dayDiff(day) < 0 || dayDiff(day) > 6) continue;
+        const iso = String(l.start_at).slice(0, 10);
+        if (!days.has(iso)) days.set(iso, { day, list: [] });
+        days.get(iso).list.push(l);
+      }
+      if (!days.size) return `${segsFor("")}<p class="empty">${esc(t.noLessons)}</p>`;
+      const rows = [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([iso, { day, list }]) => {
+        const shown = dedupe(list).sort((a, b) => (String(a.start_at) < String(b.start_at) ? -1 : 1));
+        const off = shown.filter((l) => l.canceled).length;
+        const on = shown.filter((l) => !l.canceled);
+        const span = on.length ? `${hhmm(on[0].start_at)} – ${hhmm(on[on.length - 1].end_at)}` : "";
+        const detail = [dateFmt.format(day), span, t.lessonsCount(on.length)].filter(Boolean).join(" · ");
+        return `<button class="row dayrow" data-day="${iso}"><span class="txt"><b>${esc(this._relDay(day))}</b><span>${esc(detail)}</span></span>
+          ${off ? `<span class="chip">${esc(t.canceled(off))}</span>` : ""}<span class="chev">${icon("chevron", 16, 2)}</span></button>`;
+      }).join("");
+      return `${segsFor("")}<div class="list">${rows}</div>`;
+    }
+
+    let lessons, a = {}, aside = "";
+    if (picked && period.length) {
+      lessons = period.filter((l) => String(l.start_at).slice(0, 10) === this._day)
+        .sort((x, y) => (String(x.start_at) < String(y.start_at) ? -1 : 1));
+      aside = `${this._relDay(picked)} · ${dateFmt.format(picked)}`;
+    } else {
+      const key = this._day === "today" ? "lessons_today" : "lessons_next_day";
+      lessons = this._attr(key, "lessons");
+      a = this._state(key)?.attributes || {};
+      aside = a.day_start_at && a.day_end_at ? `${hhmm(a.day_start_at)} – ${hhmm(a.day_end_at)}` : "";
+    }
+    const segs = segsFor(aside);
     if (!lessons.length) return `${segs}<p class="empty">${esc(t.noLessons)}</p>`;
-    // A lesson PRONOTE replaced shows twice at the same time: keep the one still on.
-    const shown = lessons.filter((l) => !(l.canceled && lessons.some((o) => o !== l && !o.canceled && o.start_at === l.start_at)));
+    const shown = dedupe(lessons);
     const lunchStart = a.lunch_break_start_at, lunchEnd = a.lunch_break_end_at;
     const out = [];
     let lunchDone = !lunchStart || !lunchEnd;
@@ -564,7 +668,8 @@ class PronoteCard extends HTMLElement {
     if (el.dataset.day) this._day = el.dataset.day;
     if (el.dataset.view) this._gradesView = el.dataset.view;
     if ("more" in el.dataset) this._allGrades = !this._allGrades;
-    if (!el.dataset.tab && !el.dataset.day && !el.dataset.view && !("more" in el.dataset)) return;
+    if (el.dataset.grade !== undefined) this._open = this._open === el.dataset.grade ? null : el.dataset.grade;
+    if (!el.dataset.tab && !el.dataset.day && !el.dataset.view && !("more" in el.dataset) && el.dataset.grade === undefined) return;
     this._render();
   }
 }

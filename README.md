@@ -10,7 +10,8 @@ absences and the school's information, read from the sensors of the
 ![The four tabs of the card, on made-up data](docs/screenshot.png)
 
 The picture is the card itself on made-up data. **[Try it in your browser](https://dasimon135.github.io/ha-pronote-card/docs/demo.html)**:
-the same four cards, live, with the tabs, the period list and "show more" working as in Home Assistant.
+the same four cards, live, with the tabs, a grade's details, the week and the period list working as in
+Home Assistant.
 
 ## What you get
 
@@ -18,14 +19,19 @@ the same four cards, live, with the tabs, the period list and "show more" workin
 - **Three tiles**: the overall average, the homework still to do (and how much is due
   tomorrow), and the first lesson of the next school day, in orange when a lesson is canceled.
 - **Four tabs**:
-  - **Grades**: the latest grades with the class average, green when the child is above it;
-    or, by subject, a bar per subject with a mark at the class average. A list next to it
+  - **Grades**: the latest grades with the class average, green when the child is above it,
+    and the coefficient when it is not 1. Tap a grade for everything PRONOTE sent about it:
+    date, coefficient, class average, highest and lowest grade, the full comment. Grades that
+    arrived since the last visit are marked new, and counted on the tab.
+    Or, by subject, a bar per subject with a mark at the class average. A list next to it
     goes back to a past period (grades, averages and overall average). With `class_range`,
     each grade also shows the class's highest and lowest grade, and each subject bar a band
     from the lowest to the highest average.
   - **Homework**: grouped by due day, done items checked and struck through.
   - **Lessons**: today or the next school day, with the lunch break, canceled lessons and
     their status. When PRONOTE lists a replacement teacher, only the lesson still on is shown.
+    **Week** lists the coming seven days, each with its hours, its number of lessons and its
+    canceled ones; tap a day for its lessons.
   - **School life**: absences (to justify or justified), delays, punishments, and the
     information the school sent.
 
@@ -85,6 +91,11 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
   mi-semestres) and grade in only one of them, while PRONOTE reports another as the current
   one. The grades are then empty in Home Assistant although the app shows them. That is
   decided by the integration, not by the card.
+- **"New" grades are remembered per browser.** The card keeps the grades it has shown in the
+  browser's storage, so a phone and a computer each have their own "new". The first visit
+  marks nothing, since every grade would be new.
+- **A day opened from the week has no lunch break**: the integration gives one only for today
+  and the next school day.
 - **Homework "done" is read-only**: the card shows what PRONOTE says, it cannot tick an item.
 - **Attachments are not linked**: their PRONOTE links expire within hours, so the card only
   says there is one.
