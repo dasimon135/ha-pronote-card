@@ -118,7 +118,9 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
   The curve starts on the day recording starts, and fills in from there. The change on the
   tile compares with the latest day at least a week back.
 - **Messages are listed, not opened**: the integration gives each discussion's subject,
-  author and unread count, but no date, no text and no link. Read them in PRONOTE.
+  author and unread count, but no date, no text and no link. Read them in PRONOTE. A school
+  that closes the messaging tab to parents leaves the sensor unavailable (hass-pronote
+  2.9.1), and the card then shows no messaging section.
 - **Homework "done" is read-only**: the card shows what PRONOTE says, it cannot tick an item.
 - **Attachments are not linked**: their PRONOTE links expire within hours, so the card only
   says there is one.

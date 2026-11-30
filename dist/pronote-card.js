@@ -770,8 +770,11 @@ class PronoteCard extends HTMLElement {
     }).join("") : `<p class="empty">${esc(t.noInfo)}</p>`;
     // PRONOTE's messaging, from hass-pronote 2.9: subject, author and unread count only;
     // no date, no text, no link, so a discussion is read in PRONOTE. Unread ones first.
+    // Unavailable when the school closes the messaging tab to parents (hass-pronote
+    // 2.9.1): no section then, rather than a false "no discussion".
     let msgs = "";
-    if (this._state("discussions")) {
+    const disc = this._state("discussions")?.state;
+    if (disc && disc !== "unavailable" && disc !== "unknown") {
       const list = this._attr("discussions", "discussions");
       const sorted = list.map((d, i) => ({ d, i, n: Number(d?.unread) || 0 }))
         .sort((a, b) => (b.n > 0) - (a.n > 0) || a.i - b.i);
