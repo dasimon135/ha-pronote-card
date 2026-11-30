@@ -42,7 +42,7 @@ function makeHass(overrides = {}) {
       { subject: 'ESPAGNOL LV2 > Expression écrite', average: '18', class: '15,9', max: '19', min: '9', out_of: '20', background_color: '#E73A1F' },
       { subject: 'MATHEMATIQUES', average: '15', class: '12,06', out_of: '20', background_color: 'red;background:url(x)' },
     ] }],
-    overall_average: ['15.4', {}],
+    overall_average: ['15.4', { period_key: 'mi_semestre_1', is_current_period: true }],
     homework: ['3', { homework: [
       { date: day(1), subject: 'ESPAGNOL LV2', description: 'Apprendre le vocabulaire', done: false, background_color: '#E73A1F', files: [] },
       { date: day(1), subject: 'SVT', description: 'Leçon', done: true, background_color: '#5C782A', files: [] },
@@ -68,10 +68,17 @@ function makeHass(overrides = {}) {
       { title: 'Réunion <script>alert(1)</script>', author: 'Mme X', category: 'Direction', read: false, creation_date: day(-1, '10:00') },
       { title: 'Remplacement', author: 'Mme X', category: 'Direction', read: true, creation_date: day(-5, '10:00') },
     ] }],
+    discussions: ['3', { unread_count: 2, discussions: [
+      { subject: 'Inscription <i>Latin</i>', creator: 'Mme F.', unread: 0, closed: false, labels: [] },
+      { subject: 'Sortie au musée', creator: null, unread: 2, closed: false, labels: ['Important'] },
+      { subject: 'Ancien sujet', creator: 'M. C.', unread: 0, closed: true, labels: [] },
+    ] }],
     class: ['42', { class_name: '4e2', establishment: 'COLLEGE EXEMPLE ' }],
     current_period: ['Mi-semestre 1', {}],
     periods: ['3', { periods: [
-      { id: 'trimestre_1', name: 'Trimestre 1' }, { id: 'mi_semestre_1', name: 'Mi-semestre 1' }, { id: 'semestre_1', name: 'Semestre 1' },
+      { id: 'trimestre_1', name: 'Trimestre 1', start: '2026-09-01T00:00:00', end: '2026-11-23T00:00:00' },
+      { id: 'mi_semestre_1', name: 'Mi-semestre 1', start: day(-40, '00:00'), end: day(20, '00:00') },
+      { id: 'semestre_1', name: 'Semestre 1' },
     ] }],
   };
   Object.assign(sensors, overrides);
@@ -127,7 +134,8 @@ const card = render({ entity: 'sensor.pronote_lea_homework' }, hass);
 let out = html(card);
 contains('nickname in the header', out, '<span class="title">Léa</span>');
 contains('class and school, trimmed', out, '4e2 · COLLEGE EXEMPLE</span>');
-contains('unread information pill', out, '1 non lue');
+contains('unread information pill, named in full for screen readers', out, 'aria-label="1 information non lue"');
+contains('two pills: only the count, to leave room for the school', out, '</svg>1</button>');
 contains('overall average with a French comma', out, '<b>15,4</b>');
 contains('homework tile counts what is not done, and what is due tomorrow', out, '<b>2</b><span>à faire, 1 pour demain</span>');
 contains('tomorrow tile: first lesson that is still on', out, '<b>9:00</b>');
@@ -327,5 +335,116 @@ check('a past period never shows the current badges', out.includes('class="badge
 contains('the tab count stays on a past period', out, '<span class="count"');
 out = show(later, { _period: null, _tab: 'homework' });
 contains('the count shows from another tab too', out, '<span class="count"');
+
+// ── Messages (hass-pronote 2.9) ──────────────────────────────────────────────
+const m = render({ entity: 'sensor.pronote_lea_grades' }, makeHass());
+out = html(m);
+contains('unread messages: a pill of its own', out, 'aria-label="2 messages non lus"');
+contains('unread messages pill: the count next to the information one', out, '</svg>2</button>');
+out = show(m, { _tab: 'life' });
+contains('messages: a section in school life', out, '<p class="section">Messagerie</p>');
+contains('messages: subject escaped', out, 'Inscription &lt;i&gt;Latin&lt;/i&gt;');
+check('messages: unread first', out.indexOf('Sortie au musée') < out.indexOf('Inscription'), true);
+check('messages: then in PRONOTE order', out.indexOf('Inscription') < out.indexOf('Ancien sujet'), true);
+contains('messages: unread count', out, '<span class="chip accent">2 non lus</span>');
+contains('messages: labels shown, a missing author skipped', out, '<b>Sortie au musée</b><span>Important</span>');
+contains('messages: closed one dimmed', out, 'class="row closed"');
+contains('messages: closed one says so', out, 'M. C. · fermée');
+const noMsg = makeHass();
+delete noMsg.entities['sensor.pronote_lea_discussions'];
+delete noMsg.states['sensor.pronote_lea_discussions'];
+out = show(render({ entity: 'sensor.pronote_lea_grades' }, noMsg), { _tab: 'life' });
+check('integration before 2.9: no messages section', out.includes('Messagerie'), false);
+check('integration before 2.9: no messages pill', out.includes('messages non lus'), false);
+out = show(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ discussions: ['unavailable', {}] })), { _tab: 'life' });
+check('messaging closed by the school (unavailable): no section', out.includes('Messagerie'), false);
+check('messaging closed by the school: no false "no discussion"', out.includes('Aucune discussion'), false);
+contains('a single pill keeps its text', out, '</svg>1 non lue</button>');
+out = show(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ discussions: ['0', { unread_count: 0, discussions: [] }] })), { _tab: 'life' });
+contains('no discussion: said', out, 'Aucune discussion.');
+check('nothing unread: no messages pill', out.includes('messages non lus'), false);
+const onlyMsgs = makeHass({ information_and_surveys: ['0', { unread_count: 0, information_and_surveys: [] }] });
+contains('messages pill alone: its text', html(render({ entity: 'sensor.pronote_lea_grades' }, onlyMsgs)), '</svg>2 messages</button>');
+
+// ── Overall average trend ────────────────────────────────────────────────────
+const dayTs = (o) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + o).getTime(); };
+const short = (ts) => new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' }).format(new Date(ts));
+const calls = [];
+const statsHass = (rows, fail) => {
+  const h = makeHass();
+  h.callWS = (msg) => { calls.push(msg); return fail ? Promise.reject(new Error('refused')) : Promise.resolve({ [msg.statistic_ids[0]]: rows }); };
+  return h;
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
+// Daily means, today's partial one included: the live value replaces it.
+const rows = [{ start: dayTs(-10), mean: 14.2 }, { start: dayTs(-8), mean: 14.9 }, { start: dayTs(-3), mean: 15.1 }, { start: dayTs(0), mean: 15.3 }];
+const tr = render({ entity: 'sensor.pronote_lea_grades' }, statsHass(rows));
+await tick();
+check('trend: one statistics request', calls.length, 1);
+check('trend: of the overall average', calls[0].statistic_ids.join(), 'sensor.pronote_lea_overall_average');
+check('trend: daily means', `${calls[0].type} ${calls[0].period} ${calls[0].types}`, 'recorder/statistics_during_period day mean');
+check('trend: from the start of the current period', calls[0].start_time, new Date(dayTs(-40)).toISOString());
+check('trend: to the day after its end', calls[0].end_time, new Date(dayTs(21)).toISOString());
+out = html(tr);
+contains('tile: the change since the latest day a week ago or more', out, '<b>15,4 <small class="up" aria-label="+0,5 en 7 jours">+0,5</small></b>');
+contains('tile: opens the trend', out, 'data-tab="grades" data-view="trend"');
+out = show(tr, { _gradesView: 'trend' });
+contains('trend: its button pressed', out, 'data-view="trend" aria-pressed="true">Évolution');
+contains('trend: from the first day to the live value', out, `Depuis le ${short(dayTs(-10))} : 14,2 → 15,4`);
+contains('trend: lowest and highest', out, '+ basse 14,2 · + haute 15,4');
+contains('trend: whole grades on the axis, top', out, 'text-anchor="end">16</text>');
+contains('trend: whole grades on the axis, bottom', out, 'text-anchor="end">14</text>');
+check('trend: today counted once, live', /class="line" points="([^"]*)"/.exec(out)[1].split(' ').length, 4);
+check('trend: no NaN', out.includes('NaN'), false);
+show(tr, {});
+check('trend: not fetched again within the hour', calls.length, 1);
+
+calls.length = 0;
+show(tr, { _period: 'trimestre_1' });
+await tick();
+check('past period: its own dates', `${calls[0]?.start_time} ${calls[0]?.end_time}`,
+  `${new Date(2026, 8, 1).toISOString()} ${new Date(2026, 10, 24).toISOString()}`);
+out = html(tr);
+check('past period: no change on the tile', out.includes('<small'), false);
+contains('past period: no live value appended', out, '14,2 → 15,3');
+show(tr, { _period: null, _gradesView: 'recent' });
+
+const negative = render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ overall_average: ['15.4', { period_key: 'mi_semestre_1' }] }));
+negative._hass.callWS = (msg) => Promise.resolve({ [msg.statistic_ids[0]]: [{ start: dayTs(-9), mean: -1 }] });
+negative._trendSig = null;
+negative._render();
+await tick();
+out = show(negative, { _gradesView: 'trend' });
+contains('a -1 daily mean (no average yet) is not a point', out, 'La courbe se remplit');
+
+const empty = render({ entity: 'sensor.pronote_lea_grades' }, statsHass([]));
+await tick();
+out = show(empty, { _gradesView: 'trend' });
+contains('no statistics yet: explained', out, 'La courbe se remplit jour après jour');
+check('no statistics yet: no change on the tile', out.includes('<small'), false);
+const failed = render({ entity: 'sensor.pronote_lea_grades' }, statsHass(rows, true));
+await tick();
+out = show(failed, { _gradesView: 'trend' });
+contains('statistics refused: explained, nothing thrown', out, 'La courbe se remplit');
+out = show(render({ entity: 'sensor.pronote_lea_grades' }, makeHass()), { _gradesView: 'trend' });
+contains('no websocket: explained', out, 'La courbe se remplit');
+const iso = render({ entity: 'sensor.pronote_lea_grades' }, statsHass([{ start: new Date(dayTs(-10)).toISOString(), mean: 13 }]));
+await tick();
+out = show(iso, { _gradesView: 'trend' });
+contains('an ISO start (older Home Assistant) is read', out, '13 → 15,4');
+const flatHass = makeHass({ overall_average: ['15', { period_key: 'mi_semestre_1' }] });
+flatHass.callWS = (msg) => Promise.resolve({ [msg.statistic_ids[0]]: [{ start: dayTs(-9), mean: 15 }] });
+const flat = render({ entity: 'sensor.pronote_lea_grades' }, flatHass);
+await tick();
+out = show(flat, { _gradesView: 'trend' });
+check('a flat curve on a whole grade: no NaN', out.includes('NaN'), false);
+contains('a flat curve on a whole grade: one grade of axis', out, 'text-anchor="end">16</text>');
+const noAvg = statsHass(rows);
+delete noAvg.entities['sensor.pronote_lea_overall_average'];
+delete noAvg.states['sensor.pronote_lea_overall_average'];
+calls.length = 0;
+out = html(render({ entity: 'sensor.pronote_lea_grades' }, noAvg));
+check('no overall average sensor: no trend button', out.includes('Évolution'), false);
+check('no overall average sensor: no request', calls.length, 0);
 
 report();

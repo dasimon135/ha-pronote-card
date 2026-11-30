@@ -33,7 +33,7 @@
 <script>if (location.search.includes("shot")) document.body.classList.add("shot");</script>
 <div class="intro">
   <p><b>Pronote Card, demo.</b> This is the real card running in your browser on made-up data, one card per tab.
-  Click the tabs, the tiles, a grade, "Par matière", the period list, "Semaine" and its days, as you would in Home Assistant.
+  Click the tabs, the tiles, a grade, "Par matière", "Évolution", the period list, "Semaine" and its days, as you would in Home Assistant.
   The grades card has the <code>class_range</code> option on: the class's highest and lowest grades.</p>
   <p><a href="https://github.com/dasimon135/ha-pronote-card">Back to the repository</a></p>
 </div>
@@ -65,7 +65,7 @@
       ["SCIENCES VIE & TERRE", "17,1", "14,6", C.SVT], ["TECHNOLOGIE", "11,5", "12,8", C.TEC],
     ].map(([subject, average, cls, background_color]) => ({ subject, average, class: cls, out_of: "20", background_color,
       max: String(Math.min(20, Number(cls.replace(",", ".")) + 5)).replace(".", ","), min: String(Number(cls.replace(",", ".")) - 6).replace(".", ",") })) }],
-    overall_average: ["14.7", {}],
+    overall_average: ["14.7", { period_key: "trimestre_2" }],
     homework: ["5", { homework: [
       { date: day(1), subject: "ESPAGNOL LV2", description: "Apprendre le vocabulaire de la leçon 4.", done: false, background_color: C.ESP, files: [] },
       { date: day(1), subject: "MATHEMATIQUES", description: "Exercices 12 et 13 page 58.", done: true, background_color: C.MAT, files: [] },
@@ -107,7 +107,16 @@
     ] }],
     class: ["4e2", { class_name: "4e2", establishment: "Collège Exemple" }],
     current_period: ["Trimestre 2", {}],
-    periods: ["3", { periods: [{ id: "trimestre_1", name: "Trimestre 1" }, { id: "trimestre_2", name: "Trimestre 2" }, { id: "trimestre_3", name: "Trimestre 3" }] }],
+    periods: ["3", { periods: [
+      { id: "trimestre_1", name: "Trimestre 1", start: day(-100, "00:00"), end: day(-36, "00:00") },
+      { id: "trimestre_2", name: "Trimestre 2", start: day(-35, "00:00"), end: day(60, "00:00") },
+      { id: "trimestre_3", name: "Trimestre 3", start: day(61, "00:00"), end: day(150, "00:00") }] }],
+    // PRONOTE's messaging (integration 2.9 and newer).
+    discussions: ["3", { unread_count: 2, discussions: [
+      { subject: "Réunion parents-professeurs", creator: "Mme Leroy", unread: 0, closed: false, labels: [] },
+      { subject: "Sortie au musée : autorisation", creator: "M. Martin", unread: 2, closed: false, labels: [] },
+      { subject: "Inscription à l’option latin", creator: "Mme Forge", unread: 0, closed: true, labels: [] },
+    ] }],
     // Sensors the integration adds for a past period, here the first trimester.
     grades_period: ["3", { period_key: "trimestre_1", grades: [
       { date: day(-70), subject: "HISTOIRE-GEOGRAPHIE", comment: "La Révolution", grade: "13", out_of: "20", class_average: "11,6", max: "18", min: "4" },
@@ -127,6 +136,21 @@
     localStorage.setItem("pronote-card:seen:sensor.pronote_lea_grades", JSON.stringify(seen));
   } catch (e) { /* no storage: no badge */ }
   const hass = { language: "fr", entities: {}, states: {}, devices: { lea: { name: "Pronote Léa" } } };
+  // The recorder's daily means of the overall average, made up: a slow rise to the value of
+  // the period's end (14,1 for the first trimester, today's 14,7 for the current one).
+  hass.callWS = async (msg) => {
+    const start = new Date(msg.start_time), end = msg.end_time ? new Date(msg.end_time) : new Date();
+    const stop = Math.min(end.getTime(), Date.now());
+    const days = Math.max(1, Math.round((stop - start.getTime()) / 86400000));
+    const target = end.getTime() < Date.now() ? 14.1 : 14.7;
+    const rows = [];
+    for (let i = 0; i < days; i++) {
+      const f = days > 1 ? i / (days - 1) : 1;
+      const v = target - 1.1 * (1 - f) + 0.35 * Math.sin(i / 4) * (1 - f);
+      rows.push({ start: start.getTime() + i * 86400000, mean: Math.round(v * 100) / 100 });
+    }
+    return { [msg.statistic_ids[0]]: rows };
+  };
   for (const [key, [state, attrs]] of Object.entries(sensors)) {
     const id = `sensor.pronote_lea_${key}`;
     hass.entities[id] = { entity_id: id, platform: "pronote", translation_key: key, device_id: "lea" };

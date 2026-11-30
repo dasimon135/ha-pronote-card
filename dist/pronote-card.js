@@ -7,7 +7,7 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.3.0";
+const PRONOTE_CARD_VERSION = "0.4.0";
 
 const STRINGS = {
   en: {
@@ -33,6 +33,13 @@ const STRINGS = {
     grades_label: "Grades shown before \"show more\" (0: all)",
     class_range: "Show the class's highest and lowest grades",
     more: (n) => `Show ${n} more grade${n > 1 ? "s" : ""}`, less: "Show less",
+    messages: "Messages", noMessages: "No messages.", closed: "closed",
+    infosLong: (n) => `${n} unread information`,
+    unreadMsgs: (n) => `${n} unread`, msgPill: (n) => `${n} message${n > 1 ? "s" : ""}`,
+    msgPillLong: (n) => `${n} unread message${n > 1 ? "s" : ""}`,
+    trend: "Trend", trendDelta: (d) => `${d} in 7 days`, trendSince: (day, a, b) => `Since ${day}: ${a} → ${b}`,
+    trendRange: (lo, hi) => `lowest ${lo} · highest ${hi}`,
+    noTrend: "The curve fills in day by day, once Home Assistant records the overall average (see the README).",
   },
   fr: {
     grades: "Notes", homework: "Devoirs", lessons: "Cours", life: "Vie sco.",
@@ -57,6 +64,13 @@ const STRINGS = {
     grades_label: "Notes affichées avant « voir plus » (0 : toutes)",
     class_range: "Afficher la note la plus haute et la plus basse de la classe",
     more: (n) => `Voir ${n} note${n > 1 ? "s" : ""} de plus`, less: "Réduire",
+    messages: "Messagerie", noMessages: "Aucune discussion.", closed: "fermée",
+    infosLong: (n) => `${n} information${n > 1 ? "s" : ""} non lue${n > 1 ? "s" : ""}`,
+    unreadMsgs: (n) => `${n} non lu${n > 1 ? "s" : ""}`, msgPill: (n) => `${n} message${n > 1 ? "s" : ""}`,
+    msgPillLong: (n) => `${n} message${n > 1 ? "s" : ""} non lu${n > 1 ? "s" : ""}`,
+    trend: "Évolution", trendDelta: (d) => `${d} en 7 jours`, trendSince: (day, a, b) => `Depuis le ${day} : ${a} → ${b}`,
+    trendRange: (lo, hi) => `+ basse ${lo} · + haute ${hi}`,
+    noTrend: "La courbe se remplit jour après jour, dès que Home Assistant enregistre la moyenne générale (voir le README).",
   },
 };
 
@@ -131,6 +145,7 @@ const ICONS = {
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
 };
 const icon = (name, size = 18, width = 1.8) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -213,6 +228,7 @@ select.period { min-height: 32px; max-width: 50%; padding: 0 8px; border: 1px so
 .chip { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
   white-space: nowrap; align-self: center; flex-shrink: 0; background: var(--pc-warn-soft); color: var(--pc-warn); }
 .chip.ok { background: var(--pc-ok-soft); color: var(--pc-ok); }
+.chip.accent { background: var(--pc-accent-soft); color: var(--pc-accent); }
 .break { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--pc-muted); padding: 2px 0; }
 .break::before, .break::after { content: ""; flex: 1; height: 1px; background: var(--pc-line); }
 .section { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
@@ -241,6 +257,18 @@ button.row { width: 100%; background: transparent; text-align: left; font: inher
 .empty { font-size: 14px; padding: 8px 0; }
 .alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 13px;
   background: var(--pc-warn-soft); color: var(--pc-warn); }
+.head .pill + .pill { margin-left: -4px; }
+.tile b small { font-size: 12px; font-weight: 600; margin-left: 4px; color: var(--pc-muted); }
+.tile b small.up { color: var(--pc-ok); }
+.row.closed { opacity: .6; }
+.chart { display: flex; flex-direction: column; gap: 8px; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: var(--pc-line); stroke-width: 1; }
+.chart .axis { fill: var(--pc-muted); font-size: 10px; }
+.chart .line { fill: none; stroke: var(--pc-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--pc-accent-soft); stroke: none; }
+.chart circle { fill: var(--pc-card); stroke: var(--pc-accent); stroke-width: 2; }
+.chart .sum { font-size: 14px; font-weight: 600; }
 .foot { padding-top: 10px; border-top: 1px solid var(--pc-line); font-size: 12px; color: var(--pc-muted); }
 `;
 
@@ -390,12 +418,17 @@ class PronoteCard extends HTMLElement {
     const name = this._config.title || any.attributes.nickname || any.attributes.full_name || this._r.device?.name || "Pronote";
     const sub = [cls.class_name, String(cls.establishment || "").trim()].filter(Boolean).join(" · ");
     const unread = Number(this._state("information_and_surveys")?.attributes?.unread_count) || 0;
+    const unreadMsgs = Number(this._state("discussions")?.attributes?.unread_count) || 0;
+    // Two pills next to the name leave no room for the school: then only the icon and the count.
+    const both = unread && unreadMsgs;
+    const pill = (name, n, text, long) => (n ? `<button class="pill" data-tab="life" aria-label="${esc(long)}">${icon(name, 16)}${esc(both ? String(n) : text)}</button>` : "");
     const head = `
       <div class="head">
         <div class="avatar" aria-hidden="true">${esc(String(name).charAt(0).toUpperCase())}</div>
         <div class="names"><span class="title">${esc(name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
-        ${unread ? `<button class="pill" data-tab="life">${icon("bell", 16)}${esc(t.infos(unread))}</button>` : ""}
+        ${pill("bell", unread, t.infos(unread), t.infosLong(unread))}${pill("mail", unreadMsgs, t.msgPill(unreadMsgs), t.msgPillLong(unreadMsgs))}
       </div>`;
+    if (!down) this._loadTrend();
 
     this._fresh = down ? new Set() : freshGrades(this._r.ids.grades, this._attr("grades", "grades"));
     const body = down
@@ -426,11 +459,100 @@ class PronoteCard extends HTMLElement {
     const canceled = Number(this._state("lessons_next_day")?.attributes?.canceled_lessons_counter) || 0;
     const day = parseDay(first?.start_at);
     const when = day ? this._relDay(day).toLowerCase() : "";
+    // How the current overall average moved in a week; a past period no longer moves.
+    const delta = past || !(avg >= 0) ? NaN : this._weekDelta(avg);
+    const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
+    const trend = Number.isFinite(delta)
+      ? ` <small class="${delta >= 0 ? "up" : ""}" aria-label="${esc(t.trendDelta(`${sign}${fmt(Math.abs(delta))}`))}">${sign}${esc(fmt(Math.abs(delta)))}</small>` : "";
     return `<div class="tiles">
-      <button class="tile" data-tab="grades"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}</b><span>${esc(past ? `${t.overall} · ${past.name}` : t.overall)}</span></button>
+      <button class="tile" data-tab="grades" data-view="trend"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}${trend}</b><span>${esc(past ? `${t.overall} · ${past.name}` : t.overall)}</span></button>
       <button class="tile" data-tab="homework"><b>${hw.length}</b><span>${esc(dueTomorrow ? `${t.toDo}, ${t.forTomorrow(dueTomorrow)}` : t.toDo)}</span></button>
       <button class="tile${canceled ? " warn" : ""}" data-tab="lessons" data-day="next"><b>${first ? esc(hhmm(first.start_at)) : t.none}</b><span>${esc([when, canceled ? t.canceled(canceled) : t.firstLesson].filter(Boolean).join(" · "))}</span></button>
     </div>`;
+  }
+
+  // The overall average sensor follows the current period, so its history over a period's
+  // dates is that period's average day by day, a past one included. The window comes from
+  // the periods sensor; without it, the last four months.
+  _trendWindow() {
+    const id = this._r.ids.overall_average;
+    if (!id) return null;
+    const key = this._past?.key || this._state("overall_average")?.attributes?.period_key;
+    const p = this._attr("periods", "periods").find((x) => x?.id === key);
+    const start = parseDay(p?.start) || new Date(Date.now() - 120 * 86400000);
+    const end = parseDay(p?.end);
+    return { id, start, end: end ? new Date(end.getTime() + 86400000) : null, live: !this._past, sig: `${id}|${+start}|${end ? +end : ""}` };
+  }
+
+  // Daily means from the recorder's long-term statistics: they outlive the history purge.
+  // Fetched again when the window changes, or after an hour.
+  _loadTrend() {
+    const w = this._trendWindow();
+    if (!w || typeof this._hass.callWS !== "function") return;
+    if (this._trendSig === w.sig && Date.now() - this._trendAt < 3600000) return;
+    this._trendSig = w.sig;
+    this._trendAt = Date.now();
+    const msg = { type: "recorder/statistics_during_period", start_time: w.start.toISOString(), statistic_ids: [w.id], period: "day", types: ["mean"] };
+    if (w.end) msg.end_time = w.end.toISOString();
+    const done = (rows) => {
+      // HA sends `start` in milliseconds; older versions sent an ISO string.
+      const points = (Array.isArray(rows) ? rows : [])
+        .map((r) => ({ t: typeof r.start === "number" ? r.start : Date.parse(r.start), v: Number(r.mean) }))
+        .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v) && p.v >= 0);
+      this._trend = { sig: w.sig, points };
+      if (this._trendSig === w.sig) this._render();
+    };
+    Promise.resolve(this._hass.callWS(msg)).then((res) => done(res?.[w.id]), () => done([]));
+  }
+
+  // The fetched points of the shown window, today's being the live value.
+  _trendPoints() {
+    const w = this._trendWindow();
+    if (!w || this._trend?.sig !== w.sig) return [];
+    const points = this._trend.points.slice().sort((a, b) => a.t - b.t);
+    const live = num(this._state("overall_average")?.state);
+    if (w.live && live >= 0) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      while (points.length && points[points.length - 1].t >= today) points.pop();
+      points.push({ t: today, v: live });
+    }
+    return points;
+  }
+
+  _weekDelta(avg) {
+    const points = this._trendPoints();
+    const now = new Date();
+    const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).getTime();
+    const then = points.filter((p) => p.t <= weekAgo).pop();
+    return then ? avg - then.v : NaN;
+  }
+
+  _trendView(segs) {
+    const t = this._t;
+    const points = this._trendPoints();
+    if (points.length < 2) return `${segs}<p class="empty">${esc(t.noTrend)}</p>`;
+    const values = points.map((p) => p.v);
+    const min = Math.min(...values), max = Math.max(...values);
+    // Whole grades on the axis, at least one apart, so a flat week stays flat.
+    let lo = Math.floor(min), hi = Math.ceil(max);
+    if (hi - lo < 1) hi = lo + 1;
+    const W = 300, H = 120, L = 24, R = 6, T = 8, B = 18;
+    const t0 = points[0].t, t1 = points[points.length - 1].t;
+    const x = (tm) => L + ((tm - t0) / (t1 - t0)) * (W - L - R);
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const xy = points.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`);
+    const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
+    const first = dateFmt.format(new Date(t0)), last = dateFmt.format(new Date(t1));
+    const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.trendSince(first, fmt(points[0].v), fmt(values[values.length - 1])))}">
+      <line class="grid" x1="${L}" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}"/><line class="grid" x1="${L}" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}"/>
+      <text class="axis" x="${L - 4}" y="${y(hi) + 3}" text-anchor="end">${hi}</text><text class="axis" x="${L - 4}" y="${y(lo) + 3}" text-anchor="end">${lo}</text>
+      <text class="axis" x="${L}" y="${H - 4}">${esc(first)}</text><text class="axis" x="${W - R}" y="${H - 4}" text-anchor="end">${esc(last)}</text>
+      <polygon class="area" points="${x(t0).toFixed(1)},${y(lo).toFixed(1)} ${xy.join(" ")} ${x(t1).toFixed(1)},${y(lo).toFixed(1)}"/>
+      <polyline class="line" points="${xy.join(" ")}"/>
+      <circle cx="${x(t1).toFixed(1)}" cy="${y(values[values.length - 1]).toFixed(1)}" r="3.5"/></svg>`;
+    return `${segs}<div class="chart"><span class="sum">${esc(t.trendSince(first, fmt(points[0].v), fmt(values[values.length - 1])))}</span>
+      ${svg}<p class="note">${esc(t.trendRange(fmt(min), fmt(max)))}</p></div>`;
   }
 
   _relDay(day) {
@@ -460,8 +582,11 @@ class PronoteCard extends HTMLElement {
     const segs = `<div class="segs">
       <button class="seg" data-view="recent" aria-pressed="${this._gradesView === "recent"}">${esc(t.recent)}</button>
       <button class="seg" data-view="subjects" aria-pressed="${this._gradesView === "subjects"}">${esc(t.bySubject)}</button>
+      ${this._r.ids.overall_average ? `<button class="seg" data-view="trend" aria-pressed="${this._gradesView === "trend"}">${esc(t.trend)}</button>` : ""}
       ${picker}</div>`;
     const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
+
+    if (this._gradesView === "trend" && this._r.ids.overall_average) return this._trendView(segs);
 
     if (this._gradesView === "subjects") {
       const avgs = this._periodAttr("averages", "averages");
@@ -643,7 +768,25 @@ class PronoteCard extends HTMLElement {
       return `<div class="row" style="align-items:flex-start"><span class="dot${i.read ? " read" : ""}"></span>
         <div class="txt"><b>${esc(i.title)}</b><span>${esc(meta)}</span></div></div>`;
     }).join("") : `<p class="empty">${esc(t.noInfo)}</p>`;
-    return `${tiles}<div class="list"><p class="section">${esc(t.absences)}</p>${abs}<p class="section">${esc(t.information)}</p>${info}</div>`;
+    // PRONOTE's messaging, from hass-pronote 2.9: subject, author and unread count only;
+    // no date, no text, no link, so a discussion is read in PRONOTE. Unread ones first.
+    // Unavailable when the school closes the messaging tab to parents (hass-pronote
+    // 2.9.1): no section then, rather than a false "no discussion".
+    let msgs = "";
+    const disc = this._state("discussions")?.state;
+    if (disc && disc !== "unavailable" && disc !== "unknown") {
+      const list = this._attr("discussions", "discussions");
+      const sorted = list.map((d, i) => ({ d, i, n: Number(d?.unread) || 0 }))
+        .sort((a, b) => (b.n > 0) - (a.n > 0) || a.i - b.i);
+      const rows = sorted.map(({ d, n }) => {
+        const labels = Array.isArray(d.labels) ? d.labels.map((l) => (typeof l === "string" ? l : l?.name || l?.label)).filter(Boolean) : [];
+        const meta = [d.creator, d.closed === true ? t.closed : "", ...labels].filter(Boolean).join(" · ");
+        return `<div class="row${d.closed === true ? " closed" : ""}" style="align-items:flex-start"><span class="dot${n ? "" : " read"}"></span>
+          <div class="txt"><b>${esc(d.subject)}</b>${meta ? `<span>${esc(meta)}</span>` : ""}</div>${n ? `<span class="chip accent">${esc(t.unreadMsgs(n))}</span>` : ""}</div>`;
+      }).join("");
+      msgs = `<p class="section">${esc(t.messages)}</p>${rows || `<p class="empty">${esc(t.noMessages)}</p>`}`;
+    }
+    return `${tiles}<div class="list"><p class="section">${esc(t.absences)}</p>${abs}<p class="section">${esc(t.information)}</p>${info}${msgs}</div>`;
   }
 
   _paint(html) {

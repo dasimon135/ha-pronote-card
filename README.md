@@ -10,13 +10,14 @@ absences and the school's information, read from the sensors of the
 ![The four tabs of the card, on made-up data](docs/screenshot.png)
 
 The picture is the card itself on made-up data. **[Try it in your browser](https://dasimon135.github.io/ha-pronote-card/docs/demo.html)**:
-the same four cards, live, with the tabs, a grade's details, the week and the period list working as in
-Home Assistant.
+the same four cards, live, with the tabs, a grade's details, the trend, the week, the messages and
+the period list working as in Home Assistant.
 
 ## What you get
 
-- **Header**: the child's nickname, class and school, and a pill when information is unread.
-- **Three tiles**: the overall average, the homework still to do (and how much is due
+- **Header**: the child's nickname, class and school, and a pill when information or
+  messages are unread.
+- **Three tiles**: the overall average and how it moved in a week, the homework still to do (and how much is due
   tomorrow), and the first lesson of the next school day, in orange when a lesson is canceled.
 - **Four tabs**:
   - **Grades**: the latest grades with the class average, green when the child is above it,
@@ -26,14 +27,17 @@ Home Assistant.
     Or, by subject, a bar per subject with a mark at the class average. A list next to it
     goes back to a past period (grades, averages and overall average). With `class_range`,
     each grade also shows the class's highest and lowest grade, and each subject bar a band
-    from the lowest to the highest average.
+    from the lowest to the highest average. **Trend** draws the overall average day by day
+    over the period (see "Good to know": Home Assistant has to record it); tapping the
+    overall average tile opens it.
   - **Homework**: grouped by due day, done items checked and struck through.
   - **Lessons**: today or the next school day, with the lunch break, canceled lessons and
     their status. When PRONOTE lists a replacement teacher, only the lesson still on is shown.
     **Week** lists the coming seven days, each with its hours, its number of lessons and its
     canceled ones; tap a day for its lessons.
-  - **School life**: absences (to justify or justified), delays, punishments, and the
-    information the school sent.
+  - **School life**: absences (to justify or justified), delays, punishments, the
+    information the school sent and, with the integration 2.9 or newer, the PRONOTE
+    messaging: each discussion's subject, author and unread count, unread ones first.
 
 Subject colours are the ones PRONOTE uses, so the card matches the official app.
 
@@ -96,6 +100,27 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
   marks nothing, since every grade would be new.
 - **A day opened from the week has no lunch break**: the integration gives one only for today
   and the next school day.
+- **The trend needs the recorder.** The curve reads the long-term statistics Home Assistant
+  keeps for the overall average sensor (integration 2.9 or newer). They are kept by default.
+  If your `recorder:` excludes the Pronote sensors with a glob (`sensor.pronote_*`) or the
+  whole `sensor` domain, list that one sensor under `include`, and the rest stays excluded:
+  ```yaml
+  recorder:
+    include:
+      entities:
+        - sensor.pronote_jane_doe_overall_average
+    exclude:
+      entity_globs:
+        - sensor.pronote_*
+  ```
+  If it is excluded by name under `exclude: entities:`, remove it from there instead: with
+  only entity lists, an `include` makes the recorder keep nothing but what it lists.
+  The curve starts on the day recording starts, and fills in from there. The change on the
+  tile compares with the latest day at least a week back.
+- **Messages are listed, not opened**: the integration gives each discussion's subject,
+  author and unread count, but no date, no text and no link. Read them in PRONOTE. A school
+  that closes the messaging tab to parents leaves the sensor unavailable (hass-pronote
+  2.9.1), and the card then shows no messaging section.
 - **Homework "done" is read-only**: the card shows what PRONOTE says, it cannot tick an item.
 - **Attachments are not linked**: their PRONOTE links expire within hours, so the card only
   says there is one.
