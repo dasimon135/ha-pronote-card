@@ -107,6 +107,8 @@
     ] }],
     class: ["4e2", { class_name: "4e2", establishment: "Collège Exemple" }],
     current_period: ["Trimestre 2", {}],
+    // Index Education's public PRONOTE demo, so the footer link leads somewhere real.
+    server_status: ["online", { probed_url: "https://demo.index-education.net/pronote/" }],
     periods: ["3", { periods: [
       { id: "trimestre_1", name: "Trimestre 1", start: day(-100, "00:00"), end: day(-36, "00:00") },
       { id: "trimestre_2", name: "Trimestre 2", start: day(-35, "00:00"), end: day(60, "00:00") },
@@ -155,7 +157,7 @@
     const id = `sensor.pronote_lea_${key}`;
     hass.entities[id] = { entity_id: id, platform: "pronote", translation_key: key, device_id: "lea" };
     hass.states[id] = { entity_id: id, state, last_updated: "1",
-      attributes: { nickname: "Léa", updated_at: new Date().toISOString(), ...attrs } };
+      attributes: { nickname: "Léa", via_parent_account: true, updated_at: new Date().toISOString(), ...attrs } };
   }
   for (const [tab, extra] of [["grades", { class_range: true }], ["homework", {}], ["lessons", {}], ["life", {}]]) {
     const card = document.createElement("pronote-card");
