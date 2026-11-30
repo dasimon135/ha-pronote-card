@@ -35,8 +35,8 @@ const lesson = (offset, start, end, name, extra = {}) => ({
 function makeHass(overrides = {}) {
   const sensors = {
     grades: ['40', { grades: [
-      { date: day(-6), subject: 'ESPAGNOL LV2 > Expression écrite', comment: '', grade: '18', out_of: '20', class_average: '15,9', max: '20', min: '13,5' },
-      { date: day(-11), subject: 'MATHEMATIQUES', comment: 'Les <b>relatifs</b>', grade: '6,5', out_of: '10', class_average: '7', max: 'None', min: 'None' },
+      { date: day(-6), subject: 'ESPAGNOL LV2 > Expression écrite', comment: '', grade: '18', out_of: '20', class_average: '15,9', max: '20', min: '13,5', coefficient: '1,0' },
+      { date: day(-11), subject: 'MATHEMATIQUES', comment: 'Les <b>relatifs</b>', grade: '6,5', out_of: '10', class_average: '7', max: 'None', min: 'None', coefficient: '2,0', is_bonus: true },
     ] }],
     averages: ['2', { averages: [
       { subject: 'ESPAGNOL LV2 > Expression écrite', average: '18', class: '15,9', max: '19', min: '9', out_of: '20', background_color: '#E73A1F' },
@@ -97,7 +97,17 @@ function makeHass(overrides = {}) {
   past('grades_period', 'zzz_bonus', '0', { grades: [] });
   // The period's timetable has a `*_period` key but no period: it is not a past period.
   entities['sensor.pronote_lea_period_s_timetable'] = { entity_id: 'sensor.pronote_lea_period_s_timetable', platform: 'pronote', translation_key: 'lessons_period', device_id: 'dev_lea' };
-  states['sensor.pronote_lea_period_s_timetable'] = { state: '50', attributes: { lessons: [] } };
+  // It covers the coming days: today (a replaced lesson), the day after tomorrow (one canceled),
+  // and days outside the week view, before and after it.
+  states['sensor.pronote_lea_period_s_timetable'] = { state: '7', attributes: { lessons: [
+    lesson(9, '08:00', '09:00', 'TOO LATE'),
+    lesson(-1, '08:00', '09:00', 'YESTERDAY'),
+    lesson(2, '13:30', '14:30', 'HISTOIRE-GEOGRAPHIE'),
+    lesson(2, '08:00', '09:00', 'FRANCAIS'),
+    lesson(2, '09:00', '10:00', 'MUSIQUE', { canceled: true, status: 'Prof. absent' }),
+    lesson(0, '09:00', '09:50', 'TECHNOLOGIE', { canceled: true, status: 'Prof. absent' }),
+    lesson(0, '09:00', '09:50', 'TECHNOLOGIE', { teacher_name: 'REMPLACANT B.' }),
+  ] } };
   return { language: 'fr', entities, states, devices: { dev_lea: { name: 'Pronote Léa' }, dev_tom: { name: 'Pronote Tom' } } };
 }
 
@@ -244,5 +254,78 @@ check('class range: no band where PRONOTE gave no range', (out.match(/class="ban
 check('stub config picks a grades sensor', Card.getStubConfig(hass).entity.includes('grades'), true);
 check('config form filters on the integration', Card.getConfigForm().schema[0].selector.entity.filter.integration, 'pronote');
 check('config form offers the class range', Card.getConfigForm().schema.some((s) => s.name === 'class_range' && s.selector.boolean), true);
+
+// ── Coefficient and flags ────────────────────────────────────────────────────
+const g = render({ entity: 'sensor.pronote_lea_grades' }, makeHass());
+out = html(g);
+contains('a coefficient other than 1 is shown, with the bonus flag', out, 'coef 2 · bonus · Les &lt;b&gt;relatifs');
+check('a coefficient of 1 is not shown', out.includes('coef 1'), false);
+
+// ── A grade opened ───────────────────────────────────────────────────────────
+check('grades are closed by default', out.includes('class="facts"'), false);
+const espKey = `${day(-6)}|ESPAGNOL LV2 > Expression écrite|18|20|`;
+contains('each grade is a button carrying its key, escaped', out, `data-grade="${espKey.replace('>', '&gt;')}" aria-expanded="false"`);
+out = show(g, { _open: espKey });
+contains('opened: marked expanded', out, `data-grade="${espKey.replace('>', '&gt;')}" aria-expanded="true"`);
+contains('opened: class average', out, '<span>Moyenne de la classe</span><b>15,9</b>');
+contains('opened: highest and lowest, without the option', out, '<span>Note la plus haute</span><b>20</b>');
+contains('opened: coefficient, even when it is 1', out, '<span>Coefficient</span><b>1</b>');
+check('opened: only that grade', (out.match(/class="facts"/g) || []).length, 1);
+const mathKey = `${day(-11)}|MATHEMATIQUES|6,5|10|Les <b>relatifs</b>`;
+out = show(g, { _open: mathKey });
+contains('opened: the full comment, escaped', out, '<span class="full">Les &lt;b&gt;relatifs&lt;/b&gt;</span>');
+check('opened: no "None" for missing class figures', out.includes('None'), false);
+check('opened: the key with markup stays escaped in the attribute', out.includes('data-grade="' + mathKey), false);
+
+// ── Week view ────────────────────────────────────────────────────────────────
+const w = render({ entity: 'sensor.pronote_lea_grades', tab: 'lessons' }, makeHass());
+out = html(w);
+contains('lessons: a week button when the period timetable has lessons', out, 'data-day="week" aria-pressed="false">Semaine');
+out = show(w, { _day: 'week' });
+contains('week: today listed', out, `data-day="${day(0)}"`);
+contains('week: the day after tomorrow listed', out, `data-day="${day(2)}"`);
+check('week: nothing before today', out.includes(day(-1)), false);
+check('week: nothing past the coming 7 days', out.includes(day(9)), false);
+check('week: days in order', out.indexOf(`data-day="${day(0)}"`) < out.indexOf(`data-day="${day(2)}"`), true);
+contains('week: a replaced lesson counts once, and is not canceled', out, `<b>Aujourd’hui</b><span>`);
+check('week: today has no canceled chip', /data-day="[^"]*"><span class="txt"><b>Aujourd’hui<\/b><span>[^<]*<\/span><\/span>\s*<span class="chev">/.test(out), true);
+contains('week: the span of the day, from the first to the last lesson still on', out, '8:00 – 14:30 · 2 cours');
+contains('week: canceled lessons counted', out, '<span class="chip">1 cours annulé</span>');
+out = show(w, { _day: day(2) });
+contains('a day of the week: its lessons', out, '<b class="">Francais</b>');
+contains('a day of the week: the week button stays lit', out, 'data-day="week" aria-pressed="true"');
+contains('a day of the week: the canceled one struck through', out, '<b class="strike">Musique</b>');
+check('a day of the week: in time order', out.indexOf('Francais') < out.indexOf('Musique') && out.indexOf('Musique') < out.indexOf('Histoire'), true);
+check('a day of the week: not another day', out.includes('Technologie'), false);
+contains('a day of the week: named in the aside', out, `<span class="aside">${new Intl.DateTimeFormat('fr', { weekday: 'long' }).format(new Date(day(2) + 'T12:00:00')).replace(/^./, (c) => c.toUpperCase())}`);
+const noPeriod = makeHass();
+noPeriod.states['sensor.pronote_lea_period_s_timetable'].attributes.lessons = [];
+out = html(render({ entity: 'sensor.pronote_lea_grades', tab: 'lessons' }, noPeriod));
+check('no period timetable: no week button', out.includes('data-day="week"'), false);
+
+// ── New grades (needs a browser storage) ─────────────────────────────────────
+const store = new Map();
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) } });
+const newHass = (extra) => makeHass({ grades: ['3', { grades: [
+  ...(extra ? [{ date: day(0), subject: 'ANGLAIS', comment: 'Oral', grade: '16', out_of: '20', class_average: '12' }] : []),
+  { date: day(-6), subject: 'FRANCAIS', comment: '', grade: '12', out_of: '20', class_average: '11' },
+] }] });
+out = html(render({ entity: 'sensor.pronote_lea_grades' }, newHass(false)));
+check('first visit: nothing marked new', out.includes('class="badge"'), false);
+check('first visit: the grades are remembered', JSON.parse(store.get('pronote-card:seen:sensor.pronote_lea_grades')).length, 1);
+const later = render({ entity: 'sensor.pronote_lea_grades' }, newHass(true));
+out = html(later);
+contains('a grade not seen before: badge', out, 'Anglais <span class="badge">nouvelle</span>');
+contains('a grade not seen before: outlined', out, 'class="row grade new"');
+check('a grade seen before: no badge', /Francais <span class="badge">/.test(out), false);
+contains('the grades tab counts the new grades', out, '<span class="count" aria-label="1 nouvelle note">1</span>');
+out = show(later, {});
+contains('still new for the rest of the visit', out, 'Anglais <span class="badge">nouvelle</span>');
+out = show(later, { _period: 'trimestre_1' });
+check('a past period never shows the current badges', out.includes('class="badge"'), false);
+contains('the tab count stays on a past period', out, '<span class="count"');
+out = show(later, { _period: null, _tab: 'homework' });
+contains('the count shows from another tab too', out, '<span class="count"');
 
 report();
