@@ -39,6 +39,11 @@ the period list working as in Home Assistant.
     information the school sent and, with the integration 2.9 or newer, the PRONOTE
     messaging: each discussion's subject, author and unread count, unread ones first.
 
+- **Footer**: when the data was read, the period, and an **Open PRONOTE** link to the
+  school's PRONOTE, on the parent or student page the account logs in through (a school
+  behind an ENT sends you on to the ENT's login). The address comes from the integration's
+  server status sensor, from version 2.4.
+
 Subject colours are the ones PRONOTE uses, so the card matches the official app.
 
 ## Requirements

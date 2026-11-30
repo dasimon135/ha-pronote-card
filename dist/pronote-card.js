@@ -7,7 +7,7 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.4.0";
+const PRONOTE_CARD_VERSION = "0.5.0";
 
 const STRINGS = {
   en: {
@@ -33,7 +33,7 @@ const STRINGS = {
     grades_label: "Grades shown before \"show more\" (0: all)",
     class_range: "Show the class's highest and lowest grades",
     more: (n) => `Show ${n} more grade${n > 1 ? "s" : ""}`, less: "Show less",
-    messages: "Messages", noMessages: "No messages.", closed: "closed",
+    messages: "Messages", noMessages: "No messages.", closed: "closed", open: "Open PRONOTE",
     infosLong: (n) => `${n} unread information`,
     unreadMsgs: (n) => `${n} unread`, msgPill: (n) => `${n} message${n > 1 ? "s" : ""}`,
     msgPillLong: (n) => `${n} unread message${n > 1 ? "s" : ""}`,
@@ -64,7 +64,7 @@ const STRINGS = {
     grades_label: "Notes affichées avant « voir plus » (0 : toutes)",
     class_range: "Afficher la note la plus haute et la plus basse de la classe",
     more: (n) => `Voir ${n} note${n > 1 ? "s" : ""} de plus`, less: "Réduire",
-    messages: "Messagerie", noMessages: "Aucune discussion.", closed: "fermée",
+    messages: "Messagerie", noMessages: "Aucune discussion.", closed: "fermée", open: "Ouvrir PRONOTE",
     infosLong: (n) => `${n} information${n > 1 ? "s" : ""} non lue${n > 1 ? "s" : ""}`,
     unreadMsgs: (n) => `${n} non lu${n > 1 ? "s" : ""}`, msgPill: (n) => `${n} message${n > 1 ? "s" : ""}`,
     msgPillLong: (n) => `${n} message${n > 1 ? "s" : ""} non lu${n > 1 ? "s" : ""}`,
@@ -146,6 +146,7 @@ const ICONS = {
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  open: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 };
 const icon = (name, size = 18, width = 1.8) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -269,7 +270,10 @@ button.row { width: 100%; background: transparent; text-align: left; font: inher
 .chart .area { fill: var(--pc-accent-soft); stroke: none; }
 .chart circle { fill: var(--pc-card); stroke: var(--pc-accent); stroke-width: 2; }
 .chart .sum { font-size: 14px; font-weight: 600; }
-.foot { padding-top: 10px; border-top: 1px solid var(--pc-line); font-size: 12px; color: var(--pc-muted); }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px;
+  border-top: 1px solid var(--pc-line); font-size: 12px; color: var(--pc-muted); }
+.foot a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-left: auto; font-size: 14px;
+  font-weight: 600; color: var(--pc-accent); text-decoration: none; white-space: nowrap; }
 `;
 
 class PronoteCard extends HTMLElement {
@@ -445,7 +449,20 @@ class PronoteCard extends HTMLElement {
       `<button class="tab" role="tab" data-tab="${id}" aria-selected="${this._tab === id}">${esc(t[id])}${id === "grades" && this._fresh.size
         ? `<span class="count" aria-label="${esc(t.newCount(this._fresh.size))}">${this._fresh.size}</span>` : ""}</button>`).join("")}</div>`;
 
-    this._paint(`${head}${down ? "" : this._tiles()}${tabs}${body}${foot ? `<div class="foot">${esc(foot)}</div>` : ""}`);
+    const url = this._pronoteUrl();
+    const link = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(t.open)}${icon("open", 16)}</a>` : "";
+    this._paint(`${head}${down ? "" : this._tiles()}${tabs}${body}${foot || link ? `<div class="foot">${foot ? `<span>${esc(foot)}</span>` : ""}${link}</div>` : ""}`);
+  }
+
+  // The school's PRONOTE, from the server status sensor (hass-pronote 2.4+): its base
+  // address, and the parent or student page the account logs in through. A school behind
+  // an ENT redirects that page to the ENT's login.
+  _pronoteUrl() {
+    const base = this._state("server_status")?.attributes?.probed_url;
+    if (typeof base !== "string" || !/^https?:\/\/[^/]+/i.test(base)) return "";
+    const parent = this._state("grades")?.attributes?.via_parent_account;
+    const root = base.endsWith("/") ? base : `${base}/`;
+    return parent === true ? `${root}parent.html` : parent === false ? `${root}eleve.html` : root;
   }
 
   _tiles() {

@@ -26,7 +26,7 @@ const day = (offset, time) => {
   return time ? `${iso}T${time}:00` : iso;
 };
 
-const common = { full_name: 'EXEMPLE Léa', nickname: 'Léa', updated_at: '2026-11-23T19:44:36+00:00' };
+const common = { full_name: 'EXEMPLE Léa', nickname: 'Léa', via_parent_account: true, updated_at: '2026-11-23T19:44:36+00:00' };
 const lesson = (offset, start, end, name, extra = {}) => ({
   start_at: day(offset, start), end_at: day(offset, end), lesson: name, classroom: '101',
   canceled: false, status: null, background_color: '#F49737', teacher_name: 'PROF A.', group_name: null, ...extra,
@@ -75,6 +75,7 @@ function makeHass(overrides = {}) {
     ] }],
     class: ['42', { class_name: '4e2', establishment: 'COLLEGE EXEMPLE ' }],
     current_period: ['Mi-semestre 1', {}],
+    server_status: ['online', { http_status: 200, probed_url: 'https://0000000a.index-education.net/pronote/' }],
     periods: ['3', { periods: [
       { id: 'trimestre_1', name: 'Trimestre 1', start: '2026-09-01T00:00:00', end: '2026-11-23T00:00:00' },
       { id: 'mi_semestre_1', name: 'Mi-semestre 1', start: day(-40, '00:00'), end: day(20, '00:00') },
@@ -140,7 +141,25 @@ contains('overall average with a French comma', out, '<b>15,4</b>');
 contains('homework tile counts what is not done, and what is due tomorrow', out, '<b>2</b><span>à faire, 1 pour demain</span>');
 contains('tomorrow tile: first lesson that is still on', out, '<b>9:00</b>');
 contains('tomorrow tile warns about a canceled lesson', out, 'class="tile warn"');
-contains('footer: period', out, 'Mi-semestre 1</div>');
+contains('footer: period', out, 'Mi-semestre 1</span>');
+contains("footer: a link to the parent page of the school's PRONOTE, in a new tab", out,
+  '<a href="https://0000000a.index-education.net/pronote/parent.html" target="_blank" rel="noopener noreferrer">Ouvrir PRONOTE');
+const pronoteLink = (status, extra = {}) => {
+  const h = makeHass({ server_status: status, ...extra });
+  return /<a href="([^"]*)"/.exec(html(render({ entity: 'sensor.pronote_lea_grades' }, h)))?.[1] ?? null;
+};
+check('student account: the student page', pronoteLink(['online', { probed_url: 'https://x.index-education.net/pronote/' }],
+  { grades: ['0', { grades: [], via_parent_account: false }] }), 'https://x.index-education.net/pronote/eleve.html');
+check("account type unknown: the school's PRONOTE root", pronoteLink(['online', { probed_url: 'https://x.index-education.net/pronote' }],
+  { grades: ['0', { grades: [], via_parent_account: undefined }] }), 'https://x.index-education.net/pronote/');
+check('no address: no link', pronoteLink(['online', {}]), null);
+check('not a web address: no link', pronoteLink(['online', { probed_url: 'javascript:alert(1)//' }]), null);
+check('an address is escaped', pronoteLink(['online', { probed_url: 'https://x.fr/"><b>/' }]), 'https://x.fr/&quot;&gt;&lt;b&gt;/parent.html');
+const noStatus = makeHass();
+delete noStatus.entities['sensor.pronote_lea_server_status'];
+check('integration before 2.4 (no server status): no link', html(render({ entity: 'sensor.pronote_lea_grades' }, noStatus)).includes('Ouvrir PRONOTE'), false);
+contains('PRONOTE unreachable: the link stays',
+  html(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ grades: ['unavailable', {}] }))), 'Ouvrir PRONOTE');
 
 // ── Grades ───────────────────────────────────────────────────────────────────
 contains('grades tab first by default', out, 'data-tab="grades" aria-selected="true"');
