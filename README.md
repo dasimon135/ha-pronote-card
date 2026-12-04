@@ -25,7 +25,8 @@ the period list working as in Home Assistant.
     date, coefficient, class average, highest and lowest grade, the full comment. Grades that
     arrived since the last visit are marked new, and counted on the tab.
     Or, by subject, a bar per subject with a mark at the class average. A list next to it
-    goes back to a past period (grades, averages and overall average). With `class_range`,
+    goes back to a past period (grades, averages and overall average): it gives each period's
+    dates and number of grades, and leaves out those without any. With `class_range`,
     each grade also shows the class's highest and lowest grade, and each subject bar a band
     from the lowest to the highest average. **Trend** draws the overall average day by day
     over the period (see "Good to know": Home Assistant has to record it); tapping the
@@ -83,6 +84,7 @@ entity: sensor.pronote_jane_doe_grades
 | `tab` | `grades` | Tab shown first: `grades`, `homework`, `lessons` or `life`. |
 | `grades` | `5` | Grades shown before "show more". `0` shows them all. |
 | `class_range` | `false` | Also show the class's highest and lowest grade, and the range of the subject averages. |
+| `hide_average` | `false` | Hide the indicative average tile and the trend. |
 
 Several children: one card per child, each pointing at one of that child's sensors.
 
@@ -91,6 +93,10 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
 
 ## Good to know
 
+- **The average is indicative.** When PRONOTE gives no overall average, the library behind
+  the integration computes one: a plain mean of the subject lines, without coefficients,
+  where each sub-subject counts as a subject. The card cannot tell the two apart. Hide it
+  with `hide_average: true`.
 - **Only the latest grades.** The integration passes the 11 latest grades of the period to
   Home Assistant, even when the period has more.
 - **Past periods** come from sensors the integration creates for the earlier trimesters or
@@ -120,6 +126,9 @@ The card finds sensors by their role, not by their entity id, so renaming an ent
   ```
   If it is excluded by name under `exclude: entities:`, remove it from there instead: with
   only entity lists, an `include` makes the recorder keep nothing but what it lists.
+  A period of another kind than the current one (a semester while the current period is a
+  trimester) has its own average sensor (`..._overall_average_semestre_1`): record that one
+  too to get its curve while it runs. Once over, such a period has no curve.
   The curve starts on the day recording starts, and fills in from there. The change on the
   tile compares with the latest day at least a week back.
 - **Messages are listed, not opened**: the integration gives each discussion's subject,
