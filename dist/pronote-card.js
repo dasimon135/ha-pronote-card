@@ -7,12 +7,12 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.5.0";
+const PRONOTE_CARD_VERSION = "0.6.0";
 
 const STRINGS = {
   en: {
     grades: "Grades", homework: "Homework", lessons: "Lessons", life: "School life",
-    overall: "overall average", toDo: "to do", forTomorrow: (n) => `${n} for tomorrow`,
+    overall: "indicative average", toDo: "to do", forTomorrow: (n) => `${n} for tomorrow`,
     firstLesson: "first lesson", canceled: (n) => `${n} canceled`, none: "-",
     recent: "Recent", bySubject: "By subject", classAvg: "class", classMark: "The vertical mark is the class average.",
     rangeMark: "The vertical mark is the class average, the light band runs from its lowest to its highest average.",
@@ -32,6 +32,7 @@ const STRINGS = {
     entity: "Any sensor of the child", title: "Title", tab: "Tab shown first",
     grades_label: "Grades shown before \"show more\" (0: all)",
     class_range: "Show the class's highest and lowest grades",
+    hide_average: "Hide the indicative average and its trend",
     more: (n) => `Show ${n} more grade${n > 1 ? "s" : ""}`, less: "Show less",
     messages: "Messages", noMessages: "No messages.", closed: "closed", open: "Open PRONOTE",
     infosLong: (n) => `${n} unread information`,
@@ -40,10 +41,12 @@ const STRINGS = {
     trend: "Trend", trendDelta: (d) => `${d} in 7 days`, trendSince: (day, a, b) => `Since ${day}: ${a} → ${b}`,
     trendRange: (lo, hi) => `lowest ${lo} · highest ${hi}`,
     noTrend: "The curve fills in day by day, once Home Assistant records the overall average (see the README).",
+    otherTrend: (name) => `No curve for this period: the recorded history is that of periods of the same kind as ${name}.`,
+    gradesCount: (n) => `${n} grade${n === 1 ? "" : "s"}`,
   },
   fr: {
     grades: "Notes", homework: "Devoirs", lessons: "Cours", life: "Vie sco.",
-    overall: "moyenne générale", toDo: "à faire", forTomorrow: (n) => `${n} pour demain`,
+    overall: "moyenne indicative", toDo: "à faire", forTomorrow: (n) => `${n} pour demain`,
     firstLesson: "première heure", canceled: (n) => `${n} cours annulé${n > 1 ? "s" : ""}`, none: "-",
     recent: "Récentes", bySubject: "Par matière", classAvg: "classe", classMark: "Le trait vertical marque la moyenne de la classe.",
     rangeMark: "Le trait vertical marque la moyenne de la classe, la bande claire va de sa moyenne la plus basse à la plus haute.",
@@ -63,6 +66,7 @@ const STRINGS = {
     entity: "Un capteur de l’enfant", title: "Titre", tab: "Onglet affiché d’abord",
     grades_label: "Notes affichées avant « voir plus » (0 : toutes)",
     class_range: "Afficher la note la plus haute et la plus basse de la classe",
+    hide_average: "Masquer la moyenne indicative et son évolution",
     more: (n) => `Voir ${n} note${n > 1 ? "s" : ""} de plus`, less: "Réduire",
     messages: "Messagerie", noMessages: "Aucune discussion.", closed: "fermée", open: "Ouvrir PRONOTE",
     infosLong: (n) => `${n} information${n > 1 ? "s" : ""} non lue${n > 1 ? "s" : ""}`,
@@ -71,6 +75,8 @@ const STRINGS = {
     trend: "Évolution", trendDelta: (d) => `${d} en 7 jours`, trendSince: (day, a, b) => `Depuis le ${day} : ${a} → ${b}`,
     trendRange: (lo, hi) => `+ basse ${lo} · + haute ${hi}`,
     noTrend: "La courbe se remplit jour après jour, dès que Home Assistant enregistre la moyenne générale (voir le README).",
+    otherTrend: (name) => `Pas de courbe pour cette période : l’historique enregistré est celui des périodes du même type que ${name}.`,
+    gradesCount: (n) => `${n} note${n > 1 ? "s" : ""}`,
   },
 };
 
@@ -176,6 +182,7 @@ button { font: inherit; color: inherit; }
 .pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
   background: var(--pc-accent-soft); color: var(--pc-accent); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tile { background: var(--pc-surface); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column;
   gap: 2px; min-width: 0; border: 0; text-align: left; }
 button.tile { cursor: pointer; }
@@ -192,7 +199,7 @@ button.tile { cursor: pointer; }
   font-size: 13px; font-weight: 600; cursor: pointer; padding: 0 14px; }
 .seg[aria-pressed="true"] { border-color: var(--pc-accent); background: var(--pc-accent-soft); color: var(--pc-accent); }
 .segs .aside { margin-left: auto; font-size: 12px; color: var(--pc-muted); }
-select.period { min-height: 32px; max-width: 50%; padding: 0 8px; border: 1px solid var(--pc-line); border-radius: 8px;
+select.period { min-height: 32px; flex-basis: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--pc-line); border-radius: 8px;
   background: var(--pc-card); color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 12px; align-items: stretch; padding: 10px 12px; border: 1px solid var(--pc-line); border-radius: 12px; }
@@ -299,6 +306,7 @@ class PronoteCard extends HTMLElement {
         { name: "tab", selector: { select: { mode: "dropdown", options: TABS } } },
         { name: "grades", selector: { number: { min: 0, max: 20, mode: "box" } } },
         { name: "class_range", selector: { boolean: {} } },
+        { name: "hide_average", selector: { boolean: {} } },
       ],
       computeLabel: (schema) => {
         const lang = (document.querySelector("home-assistant")?.hass?.language || "en").split("-")[0];
@@ -389,7 +397,27 @@ class PronoteCard extends HTMLElement {
 
   // The past period picked in the grades tab, or null for the current one.
   get _past() {
-    return this._r.periods.find((p) => p.key === this._period) || null;
+    return this._choices.find((p) => p.key === this._period) || null;
+  }
+
+  // The past periods worth offering: a school declares periods it never grades in. One
+  // whose sensors do not answer is not known to be empty.
+  get _choices() {
+    return this._r.periods.filter((p) => ["grades", "averages"].some((key) => {
+      const s = this._hass.states[p.ids[key]];
+      return s && (s.state === "unavailable" || s.state === "unknown" || s.attributes?.[key]?.length > 0);
+    }));
+  }
+
+  // Periods of different kinds overlap and their names do not say how: the list gives each
+  // one's dates, from the periods sensor, and its number of grades.
+  _periodLabel(key, name, ids) {
+    const p = this._attr("periods", "periods").find((x) => x?.id === key);
+    const start = parseDay(p?.start), end = parseDay(p?.end);
+    const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
+    const count = Number.parseInt(this._hass.states[ids.grades]?.state, 10);
+    return [name, start && end ? `${dateFmt.format(start)} – ${dateFmt.format(end)}` : "",
+      Number.isInteger(count) ? this._t.gradesCount(count) : ""].filter(Boolean).join(" · ");
   }
 
   // Grades, averages and overall average of the picked period.
@@ -481,24 +509,57 @@ class PronoteCard extends HTMLElement {
     const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
     const trend = Number.isFinite(delta)
       ? ` <small class="${delta >= 0 ? "up" : ""}" aria-label="${esc(t.trendDelta(`${sign}${fmt(Math.abs(delta))}`))}">${sign}${esc(fmt(Math.abs(delta)))}</small>` : "";
-    return `<div class="tiles">
-      <button class="tile" data-tab="grades" data-view="trend"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}${trend}</b><span>${esc(past ? `${t.overall} · ${past.name}` : t.overall)}</span></button>
+    const average = this._config.hide_average === true ? "" : `
+      <button class="tile" data-tab="grades" data-view="trend"><b>${avg >= 0 ? esc(fmt(avg)) : t.none}${trend}</b><span>${esc(past ? `${t.overall} · ${past.name}` : t.overall)}</span></button>`;
+    return `<div class="tiles${average ? "" : " two"}">${average}
       <button class="tile" data-tab="homework"><b>${hw.length}</b><span>${esc(dueTomorrow ? `${t.toDo}, ${t.forTomorrow(dueTomorrow)}` : t.toDo)}</span></button>
       <button class="tile${canceled ? " warn" : ""}" data-tab="lessons" data-day="next"><b>${first ? esc(hhmm(first.start_at)) : t.none}</b><span>${esc([when, canceled ? t.canceled(canceled) : t.firstLesson].filter(Boolean).join(" · "))}</span></button>
     </div>`;
   }
 
-  // The overall average sensor follows the current period, so its history over a period's
-  // dates is that period's average day by day, a past one included. The window comes from
-  // the periods sensor; without it, the last four months.
+  // The overall average sensor, unless the card is set to hide the average. PRONOTE does not
+  // always give one: the integration's library then averages the subjects, unweighted, and
+  // nothing tells the two apart. Hence "indicative", and the option.
+  get _averageId() {
+    return this._config.hide_average === true ? undefined : this._r.ids.overall_average;
+  }
+
+  // The sensor whose history is the shown period's average, or null. The overall average
+  // follows the current period, so its history over the dates of a period of the same kind is
+  // that period's average, a past one included. A period of another kind has its own sensor,
+  // which only moves while the period runs.
+  _trendSource() {
+    const main = this._averageId, past = this._past;
+    if (!main) return null;
+    if (!this._otherKind()) return { id: main, live: !past };
+    const own = past.ids.overall_average;
+    const end = parseDay(this._attr("periods", "periods").find((x) => x?.id === past.key)?.end);
+    return own && end && dayDiff(end) >= 0 ? { id: own, live: true } : null;
+  }
+
+  // The window comes from the periods sensor; without it, the last four months.
   _trendWindow() {
-    const id = this._r.ids.overall_average;
-    if (!id) return null;
+    const source = this._trendSource();
+    if (!source) return null;
+    const { id, live } = source;
     const key = this._past?.key || this._state("overall_average")?.attributes?.period_key;
     const p = this._attr("periods", "periods").find((x) => x?.id === key);
     const start = parseDay(p?.start) || new Date(Date.now() - 120 * 86400000);
     const end = parseDay(p?.end);
-    return { id, start, end: end ? new Date(end.getTime() + 86400000) : null, live: !this._past, sig: `${id}|${+start}|${end ? +end : ""}` };
+    return { id, start, end: end ? new Date(end.getTime() + 86400000) : null, live, sig: `${id}|${+start}|${end ? +end : ""}` };
+  }
+
+  // The overall average sensor has only followed periods of the current one's kind (the
+  // trimesters, say): its history over another kind's dates is not that period's average.
+  // Returns the current period's name when the picked one is of another kind, else "".
+  _otherKind() {
+    const past = this._past;
+    const current = this._state("overall_average")?.attributes?.period_key
+      || this._state("grades")?.attributes?.period_key;
+    const kind = (key) => String(key).replace(/_\d+$/, "");
+    if (!past || !current || kind(past.key) === kind(current)) return "";
+    return this._attr("periods", "periods").find((p) => p?.id === current)?.name
+      || this._state("current_period")?.state || current;
   }
 
   // Daily means from the recorder's long-term statistics: they outlive the history purge.
@@ -527,7 +588,7 @@ class PronoteCard extends HTMLElement {
     const w = this._trendWindow();
     if (!w || this._trend?.sig !== w.sig) return [];
     const points = this._trend.points.slice().sort((a, b) => a.t - b.t);
-    const live = num(this._state("overall_average")?.state);
+    const live = num(this._hass.states[w.id]?.state);
     if (w.live && live >= 0) {
       const now = new Date();
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -547,6 +608,8 @@ class PronoteCard extends HTMLElement {
 
   _trendView(segs) {
     const t = this._t;
+    const other = this._otherKind();
+    if (other && !this._trendSource()) return `${segs}<p class="empty">${esc(t.otherTrend(other))}</p>`;
     const points = this._trendPoints();
     if (points.length < 2) return `${segs}<p class="empty">${esc(t.noTrend)}</p>`;
     const values = points.map((p) => p.v);
@@ -590,20 +653,22 @@ class PronoteCard extends HTMLElement {
     const pct = (n, outOf) => Math.max(0, Math.min(100, (n / outOf) * 100));
     const current = this._state("current_period")?.state;
     const currentName = current && current !== "unknown" && current !== "unavailable" ? current : "";
-    const periods = this._r.periods;
+    const periods = this._choices;
+    const currentKey = this._state("grades")?.attributes?.period_key
+      || this._state("overall_average")?.attributes?.period_key;
     const picker = periods.length
       ? `<select class="aside period" aria-label="${esc(t.period)}">
-          <option value=""${this._past ? "" : " selected"}>${esc(currentName || t.period)}</option>
-          ${periods.map((p) => `<option value="${esc(p.key)}"${this._past === p ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`
+          <option value=""${this._past ? "" : " selected"}>${esc(currentName ? this._periodLabel(currentKey, currentName, this._r.ids) : t.period)}</option>
+          ${periods.map((p) => `<option value="${esc(p.key)}"${this._past === p ? " selected" : ""}>${esc(this._periodLabel(p.key, p.name, p.ids))}</option>`).join("")}</select>`
       : currentName ? `<span class="aside">${esc(currentName)}</span>` : "";
     const segs = `<div class="segs">
       <button class="seg" data-view="recent" aria-pressed="${this._gradesView === "recent"}">${esc(t.recent)}</button>
       <button class="seg" data-view="subjects" aria-pressed="${this._gradesView === "subjects"}">${esc(t.bySubject)}</button>
-      ${this._r.ids.overall_average ? `<button class="seg" data-view="trend" aria-pressed="${this._gradesView === "trend"}">${esc(t.trend)}</button>` : ""}
+      ${this._averageId ? `<button class="seg" data-view="trend" aria-pressed="${this._gradesView === "trend"}">${esc(t.trend)}</button>` : ""}
       ${picker}</div>`;
     const dateFmt = new Intl.DateTimeFormat(this._hass.language, { day: "numeric", month: "short" });
 
-    if (this._gradesView === "trend" && this._r.ids.overall_average) return this._trendView(segs);
+    if (this._gradesView === "trend" && this._averageId) return this._trendView(segs);
 
     if (this._gradesView === "subjects") {
       const avgs = this._periodAttr("averages", "averages");

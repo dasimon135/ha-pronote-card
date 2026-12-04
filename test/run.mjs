@@ -181,22 +181,52 @@ check('by subject: no band without the option', out.includes('class="band"'), fa
 
 // ── Past periods ─────────────────────────────────────────────────────────────
 out = show(card, { _gradesView: 'recent' });
-contains('period picker: the current period first, selected', out, '<option value="" selected>Mi-semestre 1</option>');
-contains('period picker: past periods named by the periods sensor', out, '<option value="trimestre_1">Trimestre 1</option>');
+const dm = (o) => { const d = new Date(); return new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' }).format(new Date(d.getFullYear(), d.getMonth(), d.getDate() + o)); };
+const t1Label = 'Trimestre 1 · 1 sept. – 23 nov. · 1 note';
+contains('period picker: the current period first, with its dates and number of grades', out,
+  `<option value="" selected>Mi-semestre 1 · ${dm(-40)} – ${dm(20)} · 40 notes</option>`);
+contains('period picker: past periods named by the periods sensor, with dates and count', out, `<option value="trimestre_1">${t1Label}</option>`);
+contains('period picker: no dates known: name and count', out, '<option value="semestre_1">Semestre 1 · 1 note</option>');
 check('period picker: ordered like the periods sensor', out.indexOf('Trimestre 1') < out.indexOf('>Semestre 1'), true);
-contains('period picker: a period the periods sensor lacks gets a readable name', out, '>Zzz bonus</option>');
+check('period picker: a period without a grade is not offered', out.includes('zzz_bonus'), false);
+// Variants of the unknown period, which starts empty.
+const bonus = (state, grades, averages) => {
+  const h = makeHass();
+  h.states['sensor.pronote_lea_grades_zzz_bonus'] = { state, attributes: { period_key: 'zzz_bonus', grades }, last_updated: '2' };
+  if (averages) {
+    h.entities['sensor.pronote_lea_averages_zzz_bonus'] = { entity_id: 'sensor.pronote_lea_averages_zzz_bonus', platform: 'pronote', translation_key: 'averages_period', device_id: 'dev_lea' };
+    h.states['sensor.pronote_lea_averages_zzz_bonus'] = { state: '1', attributes: { period_key: 'zzz_bonus', averages }, last_updated: '1' };
+  }
+  return h;
+};
+const picker = (h) => html(render({ entity: 'sensor.pronote_lea_grades' }, h));
+contains('period picker: a period the periods sensor lacks gets a readable name', picker(bonus('2', [{}, {}])), '>Zzz bonus · 2 notes</option>');
+contains('period picker: unavailable is not empty: offered, without a count', picker(bonus('unavailable', undefined)), '>Zzz bonus</option>');
+contains('period picker: averages without grades: offered', picker(bonus('0', [], [{ subject: 'SPORT', average: '12' }])), 'value="zzz_bonus"');
+const filling = render({ entity: 'sensor.pronote_lea_grades' }, makeHass());
+filling.hass = bonus('1', [{}]);
+contains('period picker: a period appears with its first grade', html(filling), 'value="zzz_bonus"');
+show(filling, { _period: 'zzz_bonus' });
+filling.hass = makeHass();
+contains('a picked period that empties falls back to the current one', html(filling), '<b>Espagnol LV2</b>');
+const bare = makeHass();
+for (const id of Object.keys(bare.entities)) if (/_(semestre_1|trimestre_1)$/.test(id) && !id.endsWith('mi_semestre_1')) delete bare.entities[id];
+out = picker(bare);
+check('period picker: only empty past periods: no list', out.includes('<select'), false);
+contains('period picker: only empty past periods: the current name stays', out, '<span class="aside">Mi-semestre 1</span>');
+out = show(card, { _gradesView: 'recent' });
 check('period picker: the timetable of the period is no past period', out.includes('value="undefined"'), false);
 out = show(card, { _period: 'trimestre_1' });
 contains('past period: its grades', out, '<b>Physique</b>');
 check('past period: not the current grades', out.includes('Espagnol'), false);
-contains('past period: selected in the picker', out, '<option value="trimestre_1" selected>Trimestre 1</option>');
-contains('past period: overall average tile follows, and says which period', out, '<b>12,5</b><span>moyenne générale · Trimestre 1</span>');
+contains('past period: selected in the picker', out, `<option value="trimestre_1" selected>${t1Label}</option>`);
+contains('past period: overall average tile follows, and says which period', out, '<b>12,5</b><span>moyenne indicative · Trimestre 1</span>');
 contains('past period: subject colour from its own averages', out, 'background:#195A46');
 out = show(card, { _gradesView: 'subjects' });
 contains('past period: averages by subject', out, 'width:60%;background:#195A46');
 out = show(card, { _gradesView: 'recent', _period: 'semestre_1' });
 contains('past period without averages: grades still shown', out, '<b>Histoire</b>');
-contains('past period without overall average: a dash', out, '<b>-</b><span>moyenne générale · Semestre 1</span>');
+contains('past period without overall average: a dash', out, '<b>-</b><span>moyenne indicative · Semestre 1</span>');
 out = show(card, { _period: 'gone' });
 contains('a period that disappeared falls back to the current one', out, '<b>Espagnol LV2</b>');
 show(card, { _period: null });
@@ -231,7 +261,7 @@ contains('unread information dot', out, '<span class="dot"></span>');
 
 // ── Degrading ────────────────────────────────────────────────────────────────
 out = html(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ overall_average: ['-1', {}] })));
-contains('-1 average shows a dash', out, '<b>-</b><span>moyenne générale</span>');
+contains('-1 average shows a dash', out, '<b>-</b><span>moyenne indicative</span>');
 out = html(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ grades: ['0', { grades: [] }] })));
 contains('no grades: empty message', out, 'Aucune note sur cette période.');
 out = html(render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ grades: ['unavailable', {}] })));
@@ -418,15 +448,81 @@ check('trend: no NaN', out.includes('NaN'), false);
 show(tr, {});
 check('trend: not fetched again within the hour', calls.length, 1);
 
+// A past period of another kind than the current one (a trimester among mid-semesters): the
+// recorded history is the mid-semesters' average, so no curve is drawn for it.
 calls.length = 0;
 show(tr, { _period: 'trimestre_1' });
 await tick();
+check('other kind of period: nothing fetched', calls.length, 0);
+out = html(tr);
+contains('other kind of period: explained, the current one named', out,
+  'Pas de courbe pour cette période : l’historique enregistré est celui des périodes du même type que Mi-semestre 1.');
+check('other kind of period: no curve', out.includes('class="line"'), false);
+contains('other kind of period: its own average on the tile', out, '<b>12,5</b>');
+show(tr, { _period: null, _gradesView: 'recent' });
+// The overall average unavailable has no attributes: the grades sensor tells the current kind.
+const quiet = makeHass({ overall_average: ['unavailable', { period_key: undefined }],
+  grades: ['0', { grades: [], period_key: 'mi_semestre_1' }] });
+contains('other kind of period, average unavailable: still explained',
+  show(render({ entity: 'sensor.pronote_lea_grades' }, quiet), { _period: 'trimestre_1', _gradesView: 'trend' }), 'Pas de courbe pour cette période');
+// An earlier period of the same kind was followed by the sensor while it was current.
+const sameHass = makeHass({ overall_average: ['15.4', { period_key: 'trimestre_2' }], current_period: ['Trimestre 2', {}] });
+sameHass.callWS = (msg) => { calls.push(msg); return Promise.resolve({ [msg.statistic_ids[0]]: rows }); };
+const same = render({ entity: 'sensor.pronote_lea_grades' }, sameHass);
+await tick();
+calls.length = 0;
+show(same, { _period: 'trimestre_1', _gradesView: 'trend' });
+await tick();
 check('past period: its own dates', `${calls[0]?.start_time} ${calls[0]?.end_time}`,
   `${new Date(2026, 8, 1).toISOString()} ${new Date(2026, 10, 24).toISOString()}`);
-out = html(tr);
+out = html(same);
 check('past period: no change on the tile', out.includes('<small'), false);
 contains('past period: no live value appended', out, '14,2 → 15,3');
-show(tr, { _period: null, _gradesView: 'recent' });
+
+// A period of another kind that is still running has its own average sensor, which moves: its
+// history is that period's, once the recorder keeps it.
+const running = (rows) => {
+  const h = makeHass({ periods: ['2', { periods: [
+    { id: 'mi_semestre_1', name: 'Mi-semestre 1', start: day(-40, '00:00'), end: day(-1, '00:00') },
+    { id: 'semestre_1', name: 'Semestre 1', start: day(-30, '00:00'), end: day(30, '00:00') },
+  ] }] });
+  const id = 'sensor.pronote_lea_overall_average_semestre_1';
+  h.entities[id] = { entity_id: id, platform: 'pronote', translation_key: 'overall_average_period', device_id: 'dev_lea' };
+  h.states[id] = { entity_id: id, state: '11.33', attributes: { period_key: 'semestre_1' }, last_updated: '1' };
+  h.callWS = (msg) => { calls.push(msg); return Promise.resolve({ [msg.statistic_ids[0]]: rows }); };
+  return h;
+};
+const sem = render({ entity: 'sensor.pronote_lea_grades' }, running([{ start: dayTs(-5), mean: 12 }]));
+await tick();
+calls.length = 0;
+show(sem, { _period: 'semestre_1', _gradesView: 'trend' });
+await tick();
+check('running period of another kind: its own sensor', calls[0]?.statistic_ids.join(), 'sensor.pronote_lea_overall_average_semestre_1');
+check('running period of another kind: its own dates', `${calls[0]?.start_time} ${calls[0]?.end_time}`,
+  `${new Date(dayTs(-30)).toISOString()} ${new Date(dayTs(31)).toISOString()}`);
+out = html(sem);
+contains('running period of another kind: its live value ends the curve', out, `Depuis le ${short(dayTs(-5))} : 12 → 11,33`);
+check('running period of another kind: no change on the tile', out.includes('<small'), false);
+const young = render({ entity: 'sensor.pronote_lea_grades' }, running([]));
+show(young, { _period: 'semestre_1', _gradesView: 'trend' });
+await tick();
+contains('running period of another kind, nothing recorded yet: the curve fills in', html(young), 'La courbe se remplit');
+
+// ── Hiding the indicative average ────────────────────────────────────────────
+calls.length = 0;
+const hidden = render({ entity: 'sensor.pronote_lea_grades', hide_average: true }, statsHass(rows));
+await tick();
+check('average hidden: nothing fetched', calls.length, 0);
+out = html(hidden);
+check('average hidden: no tile', out.includes('moyenne indicative'), false);
+check('average hidden: no trend button', out.includes('data-view="trend"'), false);
+contains('average hidden: the other tiles stay, on two columns', out, '<div class="tiles two">');
+contains('average hidden: homework tile', out, 'à faire');
+out = show(hidden, { _gradesView: 'trend' });
+contains('average hidden: a remembered trend view shows the grades', out, '<b>18<small>/20</small></b>');
+out = show(hidden, { _gradesView: 'recent', _period: 'trimestre_1' });
+check('average hidden: nor on a past period', out.includes('12,5'), false);
+check('config form offers to hide the average', Card.getConfigForm().schema.some((s) => s.name === 'hide_average' && s.selector.boolean), true);
 
 const negative = render({ entity: 'sensor.pronote_lea_grades' }, makeHass({ overall_average: ['15.4', { period_key: 'mi_semestre_1' }] }));
 negative._hass.callWS = (msg) => Promise.resolve({ [msg.statistic_ids[0]]: [{ start: dayTs(-9), mean: -1 }] });
