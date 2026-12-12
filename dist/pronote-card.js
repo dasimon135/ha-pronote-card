@@ -7,7 +7,7 @@
  * names and information titles are untrusted text and go through esc() before
  * reaching innerHTML. Colours come from PRONOTE too and go through color().
  */
-const PRONOTE_CARD_VERSION = "0.6.0";
+const PRONOTE_CARD_VERSION = "0.6.1";
 
 const STRINGS = {
   en: {
