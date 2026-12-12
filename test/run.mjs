@@ -141,6 +141,23 @@ contains('overall average with a French comma', out, '<b>15,4</b>');
 contains('homework tile counts what is not done, and what is due tomorrow', out, '<b>2</b><span>à faire, 1 pour demain</span>');
 contains('tomorrow tile: first lesson that is still on', out, '<b>9:00</b>');
 contains('tomorrow tile warns about a canceled lesson', out, 'class="tile warn"');
+// Issue #9: the integration's counter also counts the canceled twin of a replaced lesson,
+// which it leaves out of the list; the tile counts what the day shows.
+const tileOf = (lessons, counter) => {
+  const h = makeHass({ lessons_next_day: [String(lessons.length), { lessons, canceled_lessons_counter: counter }] });
+  return /<button class="[^"]*" data-tab="lessons" data-day="next">.*?<\/button>/s.exec(html(render({ entity: 'sensor.pronote_lea_grades' }, h)))?.[0] ?? '';
+};
+let tile = tileOf([
+  lesson(1, '08:00', '09:00', 'ANGLAIS LV1', { canceled: true, status: 'Prof. absent' }),
+  lesson(1, '09:00', '10:00', 'MATHEMATIQUES'),
+], 2);
+contains('tile: a replaced lesson the counter adds is not counted', tile, '1 cours annulé</span>');
+tile = tileOf([
+  lesson(1, '09:00', '10:00', 'MATHEMATIQUES', { canceled: true, status: 'Prof. absent' }),
+  lesson(1, '09:00', '10:00', 'MATHEMATIQUES', { teacher_name: 'REMPLACANT B.' }),
+], 1);
+check('tile: a replaced lesson alone is no canceled lesson', tile.includes('annulé'), false);
+check('tile: a replaced lesson alone does not warn', tile.includes('tile warn'), false);
 contains('footer: period', out, 'Mi-semestre 1</span>');
 contains("footer: a link to the parent page of the school's PRONOTE, in a new tab", out,
   '<a href="https://0000000a.index-education.net/pronote/parent.html" target="_blank" rel="noopener noreferrer">Ouvrir PRONOTE');
