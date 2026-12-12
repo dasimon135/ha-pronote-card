@@ -499,9 +499,10 @@ class PronoteCard extends HTMLElement {
     const past = this._past;
     const hw = this._attr("homework", "homework").filter((h) => !h.done);
     const dueTomorrow = hw.filter((h) => { const d = parseDay(h.date); return d && dayDiff(d) === 1; }).length;
-    const next = this._attr("lessons_next_day", "lessons");
+    const next = dedupe(this._attr("lessons_next_day", "lessons"));
     const first = next.find((l) => !l.canceled) || next[0];
-    const canceled = Number(this._state("lessons_next_day")?.attributes?.canceled_lessons_counter) || 0;
+    // Not canceled_lessons_counter: it also counts the canceled twin of a replaced lesson.
+    const canceled = next.filter((l) => l.canceled).length;
     const day = parseDay(first?.start_at);
     const when = day ? this._relDay(day).toLowerCase() : "";
     // How the current overall average moved in a week; a past period no longer moves.
